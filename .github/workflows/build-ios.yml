@@ -352,9 +352,29 @@ jobs:
 
           IPA_STAGE="${RUNNER_TEMP}/ipa_stage"
           IPA_FILE="${GITHUB_WORKSPACE}/DUltraview_1.7.8_vi_iOS15_TrollStore.ipa"
+          ENTITLEMENTS_FILE="${RUNNER_TEMP}/trollstore_entitlements.plist"
+          cat > "${ENTITLEMENTS_FILE}" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>application-identifier</key>
+    <string>XXXXXXXXXX.com.chunkdash.crossdesk</string>
+    <key>keychain-access-groups</key>
+    <array>
+        <string>XXXXXXXXXX.com.chunkdash.crossdesk</string>
+    </array>
+</dict>
+</plist>
+EOF
           rm -rf "${IPA_STAGE}"
           mkdir -p "${IPA_STAGE}/Payload"
           cp -R "${APP_PATH}" "${IPA_STAGE}/Payload/"
+          mkdir -p "${IPA_STAGE}/Payload/CrossDeskMobile.app/vi.lproj"
+          cp apps/ios/CrossDeskMobile/Resources/vi.lproj/*.strings "${IPA_STAGE}/Payload/CrossDeskMobile.app/vi.lproj/"
+          plutil -convert binary1 "${IPA_STAGE}/Payload/CrossDeskMobile.app/vi.lproj/"*.strings
+          codesign --force --sign - "${IPA_STAGE}/Payload/CrossDeskMobile.app/Frameworks/OpenSSL.framework"
+          codesign --force --sign - --entitlements "${ENTITLEMENTS_FILE}" "${IPA_STAGE}/Payload/CrossDeskMobile.app"
           (cd "${IPA_STAGE}" && zip -qry "${IPA_FILE}" Payload)
 
           ditto -c -k --sequesterRsrc --keepParent "${PACKAGE_DIR}" "${PACKAGE_FILE}"
