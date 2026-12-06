@@ -162,7 +162,7 @@ struct VirtualMouseBar: View {
         .clipShape(PCMouseBodyShape())
         .overlay(
             PCMouseBodyShape()
-                .strokeBorder(
+                .stroke(
                     LinearGradient(
                         colors: [Color.cyan.opacity(0.75), Color.white.opacity(0.22)],
                         startPoint: .topLeading,
