@@ -92,11 +92,15 @@ enum VideoAdaptationPolicy: String, CaseIterable, Identifiable {
     }
 }
 
-private struct RemoteVideoFrame {
+struct RemoteVideoFrame {
     let pixelBuffer: CVPixelBuffer
     let encodedSize: CGSize
     let id: UInt64
     let captureUptime: TimeInterval
+}
+
+final class VideoStreamModel: ObservableObject {
+    @Published var frame: RemoteVideoFrame?
 }
 
 private enum RecentConnectionStore {
@@ -358,7 +362,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var isConnected = false
     @Published private(set) var sessionVisible = false
     var canStartConnection: Bool { !isConnecting && !isConnected && !sessionVisible }
-    @Published private var videoFrame: RemoteVideoFrame?
+    let videoStream = VideoStreamModel()
+    @Published private(set) var hasVideoFrame = false
+    @Published private(set) var frameSize: CGSize = .zero
     @Published private(set) var remoteCursorVisible = true
     @Published private(set) var remoteCursorShape = 0
     @Published private(set) var remoteCursorPosition: CGPoint?
@@ -448,10 +454,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     private var bridgeConfiguration: SignalServerConfiguration?
 
-    var pixelBuffer: CVPixelBuffer? { videoFrame?.pixelBuffer }
-    var currentVideoFrameID: UInt64 { videoFrame?.id ?? 0 }
-    var frameCaptureUptime: TimeInterval { videoFrame?.captureUptime ?? 0 }
-    var frameSize: CGSize { videoFrame?.encodedSize ?? .zero }
+    var pixelBuffer: CVPixelBuffer? { videoStream.frame?.pixelBuffer }
+    var currentVideoFrameID: UInt64 { videoStream.frame?.id ?? 0 }
+    var frameCaptureUptime: TimeInterval { videoStream.frame?.captureUptime ?? 0 }
     var displayGeometrySize: CGSize {
         guard displaySizes.indices.contains(selectedDisplay) else {
             return frameSize
@@ -810,7 +815,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         isConnecting = false
         isConnected = false
         sessionVisible = false
-        videoFrame = nil
+        videoStream.frame = nil
+        if hasVideoFrame { hasVideoFrame = false }
+        if frameSize != .zero { frameSize = .zero }
         resetRemoteCursorState()
         frameCount = 0
         networkStatistics = RemoteNetworkStatistics()
@@ -1202,7 +1209,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         guard displays.indices.contains(index) else { return }
         selectedDisplay = index
         networkStatistics.resetVideo()
-        videoFrame = nil
+        videoStream.frame = nil
+        if hasVideoFrame { hasVideoFrame = false }
+        if frameSize != .zero { frameSize = .zero }
         resetRemoteCursorState()
         frameCount = 0
         bridge.switch(toDisplay: index)
@@ -1650,12 +1659,15 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         // resolution changes must never expose a new frame with the previous
         // frame's geometry to SwiftUI.
         videoFrameID &+= 1
-        videoFrame = RemoteVideoFrame(
+        let nextSize = CGSize(width: width, height: height)
+        videoStream.frame = RemoteVideoFrame(
             pixelBuffer: pixelBuffer,
-            encodedSize: CGSize(width: width, height: height),
+            encodedSize: nextSize,
             id: videoFrameID,
             captureUptime: captureUptime
         )
+        if !hasVideoFrame { hasVideoFrame = true }
+        if frameSize != nextSize { frameSize = nextSize }
         frameCount &+= 1
         captureRecentThumbnailIfNeeded(pixelBuffer)
     }
@@ -1811,7 +1823,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     // Called after the exact frame enters AVSampleBufferDisplayLayer. Keep this
     // accumulator unpublished: submitting pixels occurs during a SwiftUI update.
     func recordVideoFrameSubmission(id: UInt64, captureUptime: TimeInterval) {
-        guard isConnected, !videoWasBackgrounded, id == videoFrame?.id else { return }
+        guard isConnected, !videoWasBackgrounded, id == videoStream.frame?.id else { return }
         networkStatistics.recordSubmittedFrame(id: id, captureUptime: captureUptime,
                                                at: ProcessInfo.processInfo.systemUptime)
     }

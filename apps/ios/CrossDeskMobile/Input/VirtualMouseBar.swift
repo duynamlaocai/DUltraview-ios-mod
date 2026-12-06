@@ -88,12 +88,12 @@ struct VirtualMouseBar: View {
     private func scheduleIdle() {
         idleWorkItem?.cancel()
         let item = DispatchWorkItem {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            withAnimation(.spring(response: 0.65, dampingFraction: 0.88)) {
                 isIdle = true
             }
         }
         idleWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0, execute: item)
     }
 
     var body: some View {
