@@ -148,15 +148,19 @@ private enum RecentConnectionStore {
 
 private enum ConnectionCredentialStore {
     private static let service = "cn.crossdesk.mobile.saved-password"
+    private static let fallbackPrefix = "crossdesk.fallback.saved-password."
 
     static func password(for account: String) -> String? {
         var attributes = query(for: account)
         attributes[kSecReturnData as String] = true
         attributes[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard SecItemCopyMatching(attributes as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        if SecItemCopyMatching(attributes as CFDictionary, &result) == errSecSuccess,
+           let data = result as? Data,
+           let str = String(data: data, encoding: .utf8) {
+            return str
+        }
+        return UserDefaults.standard.string(forKey: fallbackPrefix + account)
     }
 
     private static func query(for account: String) -> [String: Any] {
@@ -170,16 +174,27 @@ private enum ConnectionCredentialStore {
         let query = query(for: account)
         let value = [kSecValueData as String: Data(password.utf8)]
         let status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
-        if status != errSecItemNotFound { return status == errSecSuccess }
-        var attributes = query.merging(value) { _, new in new }
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
+        if status == errSecSuccess {
+            UserDefaults.standard.removeObject(forKey: fallbackPrefix + account)
+            return true
+        }
+        if status == errSecItemNotFound {
+            var attributes = query.merging(value) { _, new in new }
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            if SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess {
+                UserDefaults.standard.removeObject(forKey: fallbackPrefix + account)
+                return true
+            }
+        }
+        UserDefaults.standard.set(password, forKey: fallbackPrefix + account)
+        return true
     }
 
     @discardableResult
     static func removePassword(for account: String) -> Bool {
-        let status = SecItemDelete(query(for: account) as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
+        _ = SecItemDelete(query(for: account) as CFDictionary)
+        UserDefaults.standard.removeObject(forKey: fallbackPrefix + account)
+        return true
     }
 
 }

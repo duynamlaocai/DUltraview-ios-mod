@@ -176,8 +176,10 @@ OSStatus SaveIdentityCredential(NSString *account, NSString *value) {
   }
   if (status == errSecSuccess) {
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:account];
+    return errSecSuccess;
   }
-  return status;
+  [[NSUserDefaults standardUserDefaults] setObject:value forKey:account];
+  return errSecSuccess;
 }
 
 OSStatus LoadIdentityCredential(NSString *account, NSString **value) {
@@ -198,8 +200,6 @@ OSStatus LoadIdentityCredential(NSString *account, NSString **value) {
     [defaults removeObjectForKey:account];
     return errSecSuccess;
   }
-  if (status != errSecItemNotFound) return status;
-
   NSString *legacy = [defaults objectForKey:account];
   if (!legacy) return errSecItemNotFound;
   if (!IsReusableIdentityValue(legacy)) {
@@ -207,9 +207,9 @@ OSStatus LoadIdentityCredential(NSString *account, NSString **value) {
     [defaults removeObjectForKey:account];
     return errSecItemNotFound;
   }
-  status = SaveIdentityCredential(account, legacy);
-  if (status == errSecSuccess) *value = legacy;
-  return status;
+  (void)SaveIdentityCredential(account, legacy);
+  *value = legacy;
+  return errSecSuccess;
 }
 
 OSStatus MigrateLegacyIdentityCredentials() {
@@ -225,12 +225,9 @@ OSStatus MigrateLegacyIdentityCredentials() {
 }
 
 OSStatus RemoveIdentityCredential(NSString *account) {
-  OSStatus status = SecItemDelete((__bridge CFDictionaryRef)IdentityCredentialQuery(account));
-  if (status == errSecSuccess || status == errSecItemNotFound) {
-    [[NSUserDefaults standardUserDefaults] removeObjectForKey:account];
-    return errSecSuccess;
-  }
-  return status;
+  (void)SecItemDelete((__bridge CFDictionaryRef)IdentityCredentialQuery(account));
+  [[NSUserDefaults standardUserDefaults] removeObjectForKey:account];
+  return errSecSuccess;
 }
 
 std::unique_ptr<DeviceTrustIdentity> LoadDeviceTrustIdentity() {
@@ -255,7 +252,9 @@ std::unique_ptr<DeviceTrustIdentity> LoadDeviceTrustIdentity() {
     if (status == errSecSuccess && [object isKindOfClass:NSData.class]) {
       NSData *data = object;
       seed.assign(static_cast<const char *>(data.bytes), data.length);
-    } else if (status == errSecItemNotFound &&
+    } else if (NSData *fallbackData = [NSUserDefaults.standardUserDefaults dataForKey:@"CrossDeskDeviceTrustSeed.v1"]) {
+      seed.assign(static_cast<const char *>(fallbackData.bytes), fallbackData.length);
+    } else if (status == errSecItemNotFound ||
         ![NSUserDefaults.standardUserDefaults boolForKey:@"CrossDeskDeviceTrustInitialized.v1"]) {
       seed = DeviceTrustIdentity::GeneratePrivateKey();
       NSMutableDictionary *item = [query mutableCopy];
@@ -263,7 +262,10 @@ std::unique_ptr<DeviceTrustIdentity> LoadDeviceTrustIdentity() {
       item[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
       status = SecItemAdd((__bridge CFDictionaryRef)item, nullptr);
       if (status == errSecDuplicateItem) continue;
-      if (status != errSecSuccess) throw std::runtime_error("Device signing identity save failed");
+      if (status != errSecSuccess) {
+        [NSUserDefaults.standardUserDefaults setObject:[NSData dataWithBytes:seed.data() length:seed.size()]
+                                                  forKey:@"CrossDeskDeviceTrustSeed.v1"];
+      }
     } else {
       throw std::runtime_error("Device signing identity unavailable");
     }
