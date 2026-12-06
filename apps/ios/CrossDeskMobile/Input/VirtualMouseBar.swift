@@ -25,17 +25,35 @@ struct VirtualMouseLayout {
 }
 
 struct VirtualMouseBar: View {
-    static let size = CGSize(width: 140, height: 68)
+    static let size = CGSize(width: 152, height: 74)
     static let pointerLift: CGFloat = 24
     let input: RemoteMouseInput
     let center: CGPoint
     @GestureState private var lastTranslation = CGSize.zero
+    @State private var isIdle = false
+    @State private var idleTask: Task<Void, Never>?
+
+    private func bumpActivity() {
+        if isIdle {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                isIdle = false
+            }
+        }
+        idleTask?.cancel()
+        idleTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                isIdle = true
+            }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             Capsule()
-                .fill(Color.gray)
-                .frame(width: 28, height: 3)
+                .fill(Color.white.opacity(0.48))
+                .frame(width: 34, height: 4)
                 .frame(width: Self.size.width, height: 20)
                 .contentShape(Rectangle())
                 .accessibilityLabel(NSLocalizedString("拖动虚拟鼠标", comment: ""))
@@ -44,37 +62,63 @@ struct VirtualMouseBar: View {
                         input.moveVirtualPointer(by: CGSize(width: value.translation.width - previous.width,
                                                             height: value.translation.height - previous.height))
                         previous = value.translation
-                    })
-            VirtualMouseKeys(input: input)
+                    }
+                    .onChanged { _ in bumpActivity() })
+            VirtualMouseKeys(input: input, onInteract: bumpActivity)
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .reportPrivacyControlFrame()
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18)
-            .strokeBorder(Color(red: 212 / 255, green: 218 / 255, blue: 226 / 255), lineWidth: 0.5)
-            .allowsHitTesting(false))
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Color(red: 18 / 255, green: 24 / 255, blue: 38 / 255).opacity(0.72))
+                )
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.cyan.opacity(0.65), Color.white.opacity(0.2)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
+        )
+        .shadow(color: Color.black.opacity(0.35), radius: 10, y: 4)
+        .scaleEffect(isIdle ? 0.65 : 1.0, anchor: .topLeading)
+        .opacity(isIdle ? 0.6 : 1.0)
         .overlay(alignment: .topLeading) {
             let arrow = RemoteCursorArrowShape()
             arrow.fill(.white)
-                .overlay(arrow.stroke(.black, lineWidth: 1))
-                .frame(width: 18, height: 20)
-                .offset(x: -18 * 0.08, y: -Self.pointerLift - 20 * 0.04)
+                .overlay(arrow.stroke(Color(red: 14 / 255, green: 165 / 255, blue: 233 / 255), lineWidth: 1.4))
+                .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                .frame(width: 19, height: 21)
+                .offset(x: -19 * 0.08, y: -Self.pointerLift - 21 * 0.04)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
         .position(center)
         .environment(\.layoutDirection, .leftToRight)
+        .onAppear { bumpActivity() }
+        .onDisappear { idleTask?.cancel() }
     }
 }
 
 private struct VirtualMouseKeys: UIViewRepresentable {
     let input: RemoteMouseInput
+    let onInteract: () -> Void
 
     func makeUIView(context: Context) -> VirtualMouseBarView {
-        VirtualMouseBarView(input: input)
+        VirtualMouseBarView(input: input, onInteract: onInteract)
     }
 
-    func updateUIView(_ view: VirtualMouseBarView, context: Context) {}
+    func updateUIView(_ view: VirtualMouseBarView, context: Context) {
+        view.onInteract = onInteract
+    }
 
     static func dismantleUIView(_ view: VirtualMouseBarView, coordinator: ()) {
         view.input.releaseAll()
@@ -83,16 +127,21 @@ private struct VirtualMouseKeys: UIViewRepresentable {
 
 final class VirtualMouseBarView: UIView {
     let input: RemoteMouseInput
+    var onInteract: (() -> Void)?
     private let keys: [VirtualMouseKey]
 
-    init(input: RemoteMouseInput) {
+    init(input: RemoteMouseInput, onInteract: (() -> Void)? = nil) {
         self.input = input
+        self.onInteract = onInteract
         keys = [VirtualMouseKey(kind: .left, input: input),
                 VirtualMouseKey(kind: .wheel, input: input),
                 VirtualMouseKey(kind: .right, input: input)]
         super.init(frame: .zero)
         isMultipleTouchEnabled = true
-        keys.forEach(addSubview)
+        keys.forEach {
+            $0.onInteract = { [weak self] in self?.onInteract?() }
+            addSubview($0)
+        }
         input.didCancel = { [weak self] in self?.keys.forEach { $0.cancelTracking() } }
     }
 
@@ -112,6 +161,7 @@ private final class VirtualMouseKey: UIView {
     enum Kind { case left, wheel, right }
     private let kind: Kind
     private let input: RemoteMouseInput
+    var onInteract: (() -> Void)?
     private let face = UIView()
     private let faceMask = CAShapeLayer()
     private let wheelIcon = VirtualMouseWheelView()
@@ -175,6 +225,7 @@ private final class VirtualMouseKey: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard trackedTouch == nil, let touch = touches.first else { return }
+        onInteract?()
         trackedTouch = touch
         lastPoint = touch.location(in: window)
         remainder = 0
@@ -184,6 +235,7 @@ private final class VirtualMouseKey: UIView {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = trackedTouch, touches.contains(touch) else { return }
+        onInteract?()
         let point = touch.location(in: window)
         let delta = CGPoint(x: point.x - lastPoint.x, y: point.y - lastPoint.y)
         lastPoint = point
@@ -234,10 +286,11 @@ private final class VirtualMouseKey: UIView {
     }
 
     private func highlight(_ pressed: Bool) {
-        face.backgroundColor = pressed ? UIColor(red: 46 / 255, green: 122 / 255, blue: 219 / 255, alpha: 1)
-            : UIColor(red: 237 / 255, green: 240 / 255, blue: 244 / 255, alpha: 1)
+        face.backgroundColor = pressed
+            ? UIColor(red: 14 / 255, green: 165 / 255, blue: 233 / 255, alpha: 0.92)
+            : UIColor(white: 1.0, alpha: 0.14)
         wheelIcon.strokeColor = pressed ? .white
-            : UIColor(red: 48 / 255, green: 54 / 255, blue: 64 / 255, alpha: 0.72)
+            : UIColor(red: 125 / 255, green: 211 / 255, blue: 252 / 255, alpha: 0.9)
     }
 }
 

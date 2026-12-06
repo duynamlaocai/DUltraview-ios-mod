@@ -494,70 +494,113 @@ struct RemoteSessionView: View {
                         }
                 }
 
-                FloatingMenuLayout(orbCenter: orbCenter, panelWidth: panelWidth) {
-                    if statusMenuVisible {
-                        FloatingSessionMenu(
-                            session: session,
-                            columnCount: menuColumns,
-                            gameActive: gameActive,
-                            toggleGame: {
-                                mouseInput.releaseAll()
-                                keyboardInputVisible = false
-                                gameActive.toggle()
-                                statusMenuVisible = false
-                            },
-                            virtualMouseVisible: virtualMouseVisible,
-                            toggleMouse: {
-                                mouseInput.releaseAll()
-                                virtualMouseVisible.toggle()
-                                statusMenuVisible = false
-                            },
-                            releaseMouse: mouseInput.releaseAll,
-                            showKeyboard: {
-                                statusMenuVisible = false
-                                keyboardInputVisible.toggle()
-                            },
-                            chooseFile: {
-                                statusMenuVisible = false
-                                keyboardInputVisible = false
-                                showingFileImporter = true
-                            },
-                            close: {
-                                withAnimation(.easeOut(duration: 0.14)) {
-                                    statusMenuVisible = false
-                                }
-                            },
-                            disconnect: {
-                                mouseInput.releaseAll()
-                                statusMenuVisible = false
-                                keyboardInputVisible = false
-                                withAnimation(.easeOut(duration: 0.18)) {
-                                    disconnectConfirmationVisible = true
-                                }
-                            }
-                        )
-                        .transition(.scale(scale: 0.94, anchor: .topTrailing)
-                            .combined(with: .opacity))
+                let isPortraitPhone = containerSize.height > containerSize.width && UIDevice.current.userInterfaceIdiom != .pad
+                let menuView = FloatingSessionMenu(
+                    session: session,
+                    columnCount: menuColumns,
+                    gameActive: gameActive,
+                    toggleGame: {
+                        mouseInput.releaseAll()
+                        keyboardInputVisible = false
+                        gameActive.toggle()
+                        statusMenuVisible = false
+                    },
+                    virtualMouseVisible: virtualMouseVisible,
+                    toggleMouse: {
+                        mouseInput.releaseAll()
+                        virtualMouseVisible.toggle()
+                        statusMenuVisible = false
+                    },
+                    releaseMouse: mouseInput.releaseAll,
+                    showKeyboard: {
+                        statusMenuVisible = false
+                        keyboardInputVisible.toggle()
+                    },
+                    chooseFile: {
+                        statusMenuVisible = false
+                        keyboardInputVisible = false
+                        showingFileImporter = true
+                    },
+                    close: {
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            statusMenuVisible = false
+                        }
+                    },
+                    disconnect: {
+                        mouseInput.releaseAll()
+                        statusMenuVisible = false
+                        keyboardInputVisible = false
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            disconnectConfirmationVisible = true
+                        }
                     }
-                }
-                .frame(width: containerSize.width, height: containerSize.height)
-                .allowsHitTesting(statusMenuVisible)
+                )
 
-                CrossDeskStatusOrb(isExpanded: statusMenuVisible)
-                    .frame(width: Self.orbDiameter, height: Self.orbDiameter)
-                    .contentShape(Circle())
-                    .onHover { statusOrbHovered = $0 }
-                    .gesture(orbGesture(from: restingOrbCenter, in: containerSize))
-                    .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                        .updating($statusOrbPressed) { _, pressed, _ in pressed = true })
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { toggleStatusMenu() }
-                    .opacity(statusOrbIdle ? 0.5 : 1)
-                    .offset(x: statusOrbIdle ? (statusOrbDockedLeading ? -radius : radius) : 0)
-                    .animation(.easeOut(duration: 0.16), value: statusOrbIdle)
-                    .position(orbCenter)
+                if isPortraitPhone {
+                    VStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        if statusMenuVisible {
+                            menuView
+                                .frame(width: panelWidth)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                        Button {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                                statusMenuVisible.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: statusMenuVisible ? "chevron.down" : "chevron.up")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                            .frame(width: 72, height: 32)
+                            .background {
+                                Capsule()
+                                    .fill(.ultraThinMaterial)
+                                    .overlay(
+                                        Capsule()
+                                            .fill(Color(red: 18 / 255, green: 24 / 255, blue: 38 / 255).opacity(0.68))
+                                    )
+                            }
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.white.opacity(0.45), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .reportPrivacyControlFrame()
+                        .accessibilityLabel(statusMenuVisible ? NSLocalizedString("收起远程控制菜单", comment: "") : NSLocalizedString("展开远程控制菜单", comment: ""))
+                        .padding(.bottom, 6)
+                    }
                     .frame(width: containerSize.width, height: containerSize.height)
-                    .clipped()
+                } else {
+                    FloatingMenuLayout(orbCenter: orbCenter, panelWidth: panelWidth) {
+                        if statusMenuVisible {
+                            menuView
+                                .transition(.scale(scale: 0.94, anchor: .topTrailing)
+                                    .combined(with: .opacity))
+                        }
+                    }
+                    .frame(width: containerSize.width, height: containerSize.height)
+                    .allowsHitTesting(statusMenuVisible)
+
+                    CrossDeskStatusOrb(isExpanded: statusMenuVisible)
+                        .frame(width: Self.orbDiameter, height: Self.orbDiameter)
+                        .contentShape(Circle())
+                        .onHover { statusOrbHovered = $0 }
+                        .gesture(orbGesture(from: restingOrbCenter, in: containerSize))
+                        .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                            .updating($statusOrbPressed) { _, pressed, _ in pressed = true })
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { toggleStatusMenu() }
+                        .opacity(statusOrbIdle ? 0.5 : 1)
+                        .offset(x: statusOrbIdle ? (statusOrbDockedLeading ? -radius : radius) : 0)
+                        .animation(.easeOut(duration: 0.16), value: statusOrbIdle)
+                        .position(orbCenter)
+                        .frame(width: containerSize.width, height: containerSize.height)
+                        .clipped()
+                }
             }
             .frame(width: containerSize.width, height: containerSize.height)
             .onAppear { controlsFrame = proxy.frame(in: .global) }

@@ -1260,61 +1260,66 @@ private struct SavedPasswordsView: View {
     @State private var revealedIDs: Set<String> = []
     @State private var saveError: String?
 
-    private var savedConnections: [RecentConnection] {
-        session.recentConnections.filter { $0.remembersPassword }
-    }
-
     var body: some View {
         List {
-            if savedConnections.isEmpty {
+            if session.recentConnections.isEmpty {
                 Text(NSLocalizedString("还没有已保存的 ID 密码", comment: ""))
+                    .font(.headline)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(savedConnections) { connection in
+                ForEach(session.recentConnections) { connection in
                     let currentPassword = session.savedPassword(for: connection.remoteID)
+                    let hasPassword = !currentPassword.isEmpty
                     let isRevealed = revealedIDs.contains(connection.remoteID)
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(connection.displayName)
-                                    .font(.headline)
+                                    .font(.title3.weight(.bold))
                                 Text(connection.remoteID)
-                                    .font(.caption)
+                                    .font(.subheadline)
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
                             }
                             Spacer()
-                            Button(isRevealed ? NSLocalizedString("隐藏密码", comment: "") : NSLocalizedString("显示密码", comment: "")) {
-                                if isRevealed {
-                                    revealedIDs.remove(connection.remoteID)
-                                } else {
-                                    revealedIDs.insert(connection.remoteID)
+                            if hasPassword {
+                                Button(isRevealed ? NSLocalizedString("隐藏密码", comment: "") : NSLocalizedString("显示密码", comment: "")) {
+                                    if isRevealed {
+                                        revealedIDs.remove(connection.remoteID)
+                                    } else {
+                                        revealedIDs.insert(connection.remoteID)
+                                    }
                                 }
+                                .font(.subheadline.weight(.semibold))
+                                .buttonStyle(.bordered)
                             }
-                            .font(.caption)
-                            .buttonStyle(.borderless)
                         }
-                        HStack {
-                            Text(isRevealed ? (currentPassword.isEmpty ? "—" : currentPassword) : String(repeating: "•", count: max(6, currentPassword.count)))
-                                .font(.subheadline)
+                        HStack(spacing: 12) {
+                            Text(hasPassword
+                                 ? (isRevealed ? currentPassword : String(repeating: "•", count: max(6, currentPassword.count)))
+                                 : "—")
+                                .font(.title3.weight(.semibold))
                                 .monospacedDigit()
                                 .textSelection(.enabled)
+                                .foregroundStyle(hasPassword ? .primary : .secondary)
                             Spacer()
                             Button(NSLocalizedString("编辑", comment: "")) {
                                 passwordInput = currentPassword
                                 saveError = nil
                                 editingConnection = connection
                             }
-                            .font(.caption)
-                            .buttonStyle(.borderless)
-                            Button(NSLocalizedString("删除", comment: ""), role: .destructive) {
-                                _ = session.removeSavedPassword(for: connection.remoteID)
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.borderedProminent)
+                            if hasPassword {
+                                Button(NSLocalizedString("删除", comment: ""), role: .destructive) {
+                                    _ = session.removeSavedPassword(for: connection.remoteID)
+                                }
+                                .font(.subheadline.weight(.semibold))
+                                .buttonStyle(.bordered)
                             }
-                            .font(.caption)
-                            .buttonStyle(.borderless)
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 6)
                 }
             }
         }
