@@ -353,20 +353,7 @@ jobs:
           IPA_STAGE="${RUNNER_TEMP}/ipa_stage"
           IPA_FILE="${GITHUB_WORKSPACE}/DUltraview_1.7.8_vi_iOS15_TrollStore.ipa"
           ENTITLEMENTS_FILE="${RUNNER_TEMP}/trollstore_entitlements.plist"
-          cat > "${ENTITLEMENTS_FILE}" <<'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>application-identifier</key>
-    <string>XXXXXXXXXX.com.chunkdash.crossdesk</string>
-    <key>keychain-access-groups</key>
-    <array>
-        <string>XXXXXXXXXX.com.chunkdash.crossdesk</string>
-    </array>
-</dict>
-</plist>
-EOF
+          python3 -c 'import plistlib, os; plistlib.dump({"application-identifier": "XXXXXXXXXX.com.chunkdash.crossdesk", "keychain-access-groups": ["XXXXXXXXXX.com.chunkdash.crossdesk"]}, open(os.environ["RUNNER_TEMP"] + "/trollstore_entitlements.plist", "wb"))'
           rm -rf "${IPA_STAGE}"
           mkdir -p "${IPA_STAGE}/Payload"
           cp -R "${APP_PATH}" "${IPA_STAGE}/Payload/"
