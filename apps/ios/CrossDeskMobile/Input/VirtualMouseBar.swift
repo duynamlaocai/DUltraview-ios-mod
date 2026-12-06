@@ -96,6 +96,16 @@ struct VirtualMouseBar: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 6.0, execute: item)
     }
 
+    private func shrinkImmediate() {
+        idleWorkItem?.cancel()
+        idleWorkItem = nil
+        if !isIdle {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                isIdle = true
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Top half: Left button, Scroll wheel, Right button
@@ -190,6 +200,7 @@ struct VirtualMouseBar: View {
         .environment(\.layoutDirection, .leftToRight)
         .onAppear { scheduleIdle() }
         .onDisappear { idleWorkItem?.cancel() }
+        .onReceive(input.screenDidTap) { shrinkImmediate() }
     }
 }
 

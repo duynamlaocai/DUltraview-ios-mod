@@ -113,6 +113,7 @@ struct RemoteTouchInputView: UIViewRepresentable {
         view.onLeftUp = leftUp
         view.onRightClick = rightClick
         view.onScroll = scroll
+        view.onScreenTap = { mouseInput.screenDidTap.send() }
         view.synchronizeRemoteCursor(remoteCursorPosition,
                                      revision: remoteCursorPositionRevision)
     }
@@ -362,6 +363,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     var onLeftUp: ((Float, Float) -> Void)?
     var onRightClick: ((Float, Float) -> Void)?
     var onScroll: ((Float, Float, Int, Int) -> Void)?
+    var onScreenTap: (() -> Void)?
     var onViewportChanged: ((CGFloat, CGSize) -> Void)?
 
     private var fallbackCursorPoint: (Float, Float) = (0.5, 0.5)
@@ -582,6 +584,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
         onMove?(point.0, point.1)
         onLeftDown?(point.0, point.1)
         onLeftUp?(point.0, point.1)
+        onScreenTap?()
     }
 
     @objc private func handleRightTap(_ recognizer: UITapGestureRecognizer) {

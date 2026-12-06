@@ -180,6 +180,10 @@ final class SampleBufferVideoView: UIView {
     }
 
     private var lastPixelBuffer: CVPixelBuffer?
+    private var lastFormatDescription: CMVideoFormatDescription?
+    private var lastWidth: Int = 0
+    private var lastHeight: Int = 0
+    private var lastPixelFormat: OSType = 0
     private var renderingActive = false
     private var submittedFrames: UInt64 = 0
     private var droppedFrames: UInt64 = 0
@@ -262,14 +266,28 @@ final class SampleBufferVideoView: UIView {
         }
         guard videoLayer.isReadyForMoreMediaData else { return false }
 
-        var formatDescription: CMVideoFormatDescription?
-        guard CMVideoFormatDescriptionCreateForImageBuffer(
-            allocator: kCFAllocatorDefault,
-            imageBuffer: pixelBuffer,
-            formatDescriptionOut: &formatDescription
-        ) == noErr, let formatDescription else {
-            NSLog("CrossDesk could not create a video format description")
-            return false
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        let formatDescription: CMVideoFormatDescription
+        if let cached = lastFormatDescription,
+           lastWidth == width, lastHeight == height, lastPixelFormat == pixelFormat {
+            formatDescription = cached
+        } else {
+            var created: CMVideoFormatDescription?
+            guard CMVideoFormatDescriptionCreateForImageBuffer(
+                allocator: kCFAllocatorDefault,
+                imageBuffer: pixelBuffer,
+                formatDescriptionOut: &created
+            ) == noErr, let created else {
+                NSLog("CrossDesk could not create a video format description")
+                return false
+            }
+            lastFormatDescription = created
+            lastWidth = width
+            lastHeight = height
+            lastPixelFormat = pixelFormat
+            formatDescription = created
         }
 
         var timing = CMSampleTimingInfo(

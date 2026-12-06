@@ -9,6 +9,7 @@ final class RemoteMouseInput: ObservableObject {
     var send: ((Float, Float, Int, Int) -> Void)?
     var cancelSurfaceInput: (() -> Void)?
     var didCancel: (() -> Void)?
+    let screenDidTap = PassthroughSubject<Void, Never>()
     var viewportSize = CGSize(width: 0, height: 0)
     private(set) var x: Float = 0.5
     private(set) var y: Float = 0.5
