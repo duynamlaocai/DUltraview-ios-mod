@@ -494,7 +494,6 @@ struct RemoteSessionView: View {
                         }
                 }
 
-                let isPortraitPhone = containerSize.height > containerSize.width && UIDevice.current.userInterfaceIdiom != .pad
                 let menuView = FloatingSessionMenu(
                     session: session,
                     columnCount: menuColumns,
@@ -536,8 +535,8 @@ struct RemoteSessionView: View {
                     }
                 )
 
-                if isPortraitPhone {
-                    VStack(spacing: 8) {
+                if !keyboardInputVisible {
+                    VStack(alignment: .trailing, spacing: 8) {
                         Spacer(minLength: 0)
                         if statusMenuVisible {
                             menuView
@@ -549,57 +548,25 @@ struct RemoteSessionView: View {
                                 statusMenuVisible.toggle()
                             }
                         } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: statusMenuVisible ? "chevron.down" : "chevron.up")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(.white)
-                            }
-                            .frame(width: 72, height: 32)
-                            .background {
-                                Capsule()
-                                    .fill(.ultraThinMaterial)
-                                    .overlay(
-                                        Capsule()
-                                            .fill(Color(red: 18 / 255, green: 24 / 255, blue: 38 / 255).opacity(0.68))
-                                    )
-                            }
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(Color.white.opacity(0.45), lineWidth: 1)
-                            )
+                            Image(systemName: statusMenuVisible ? "chevron.down" : "chevron.up")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
+                                .frame(width: 60, height: 30)
+                                .contentShape(Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(Color.white.opacity(0.68), lineWidth: 1.2)
+                                        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                                )
                         }
                         .buttonStyle(.plain)
                         .reportPrivacyControlFrame()
                         .accessibilityLabel(statusMenuVisible ? NSLocalizedString("收起远程控制菜单", comment: "") : NSLocalizedString("展开远程控制菜单", comment: ""))
-                        .padding(.bottom, 6)
                     }
-                    .frame(width: containerSize.width, height: containerSize.height)
-                } else {
-                    FloatingMenuLayout(orbCenter: orbCenter, panelWidth: panelWidth) {
-                        if statusMenuVisible {
-                            menuView
-                                .transition(.scale(scale: 0.94, anchor: .topTrailing)
-                                    .combined(with: .opacity))
-                        }
-                    }
-                    .frame(width: containerSize.width, height: containerSize.height)
-                    .allowsHitTesting(statusMenuVisible)
-
-                    CrossDeskStatusOrb(isExpanded: statusMenuVisible)
-                        .frame(width: Self.orbDiameter, height: Self.orbDiameter)
-                        .contentShape(Circle())
-                        .onHover { statusOrbHovered = $0 }
-                        .gesture(orbGesture(from: restingOrbCenter, in: containerSize))
-                        .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                            .updating($statusOrbPressed) { _, pressed, _ in pressed = true })
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { toggleStatusMenu() }
-                        .opacity(statusOrbIdle ? 0.5 : 1)
-                        .offset(x: statusOrbIdle ? (statusOrbDockedLeading ? -radius : radius) : 0)
-                        .animation(.easeOut(duration: 0.16), value: statusOrbIdle)
-                        .position(orbCenter)
-                        .frame(width: containerSize.width, height: containerSize.height)
-                        .clipped()
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 6)
+                    .frame(width: containerSize.width, height: containerSize.height, alignment: .bottomTrailing)
                 }
             }
             .frame(width: containerSize.width, height: containerSize.height)
