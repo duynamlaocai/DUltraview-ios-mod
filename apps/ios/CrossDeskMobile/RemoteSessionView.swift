@@ -1310,8 +1310,13 @@ private struct FloatingSessionMenu: View {
     let toggleMouse: () -> Void
     let releaseMouse: () -> Void
     private enum Page { case controls, videoSettings, networkStats }
+    private enum PowerAction: String, Identifiable {
+        case shutdown, reboot
+        var id: String { rawValue }
+    }
     @State private var page: Page = .controls
     @State private var endpointsExpanded = false
+    @State private var pendingPowerAction: PowerAction?
     @State private var displayedNetworkSnapshot: RemoteNetworkSnapshot
     @State private var displayedFrameSize: CGSize
     let showKeyboard: () -> Void
@@ -1527,6 +1532,38 @@ private struct FloatingSessionMenu: View {
                         .accessibilityValue(session.privacyScreen.status(at: session.privacyClock))
                         .accessibilityHint(session.privacyScreen.active ? NSLocalizedString("关闭隐私屏", comment: "") : NSLocalizedString("开启隐私屏", comment: ""))
                     }
+                    FloatingControlButton(
+                        title: NSLocalizedString("远程关机", comment: ""),
+                        symbol: "power",
+                        action: { pendingPowerAction = .shutdown }
+                    )
+                    .disabled(!session.isConnected)
+                    .opacity(session.isConnected ? 1 : 0.45)
+                    FloatingControlButton(
+                        title: NSLocalizedString("远程重启", comment: ""),
+                        symbol: "arrow.clockwise.circle",
+                        action: { pendingPowerAction = .reboot }
+                    )
+                    .disabled(!session.isConnected)
+                    .opacity(session.isConnected ? 1 : 0.45)
+                }
+                .alert(item: $pendingPowerAction) { action in
+                    Alert(
+                        title: Text(action == .shutdown
+                            ? NSLocalizedString("确认关闭远程电脑？", comment: "")
+                            : NSLocalizedString("确认重启远程电脑？", comment: "")),
+                        primaryButton: .destructive(Text(action == .shutdown
+                            ? NSLocalizedString("远程关机", comment: "")
+                            : NSLocalizedString("远程重启", comment: ""))) {
+                            if action == .shutdown {
+                                session.shutdownRemotePC()
+                            } else {
+                                session.rebootRemotePC()
+                            }
+                            close()
+                        },
+                        secondaryButton: .cancel(Text(NSLocalizedString("取消", comment: "")))
+                    )
                 }
 
                 let privacyFeedback = session.privacyScreen.feedback(at: session.privacyClock)

@@ -1393,6 +1393,39 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         controlStatus = NSLocalizedString("正在发送 Ctrl+Alt+Del…", comment: "")
     }
 
+    func shutdownRemotePC() {
+        executeRemotePowerCommand(reboot: false)
+    }
+
+    func rebootRemotePC() {
+        executeRemotePowerCommand(reboot: true)
+    }
+
+    private func executeRemotePowerCommand(reboot: Bool) {
+        guard hasNetworkConsent, isConnected else { return }
+        let command: String
+        switch remotePlatform {
+        case .linux:
+            command = reboot ? "systemctl reboot" : "systemctl poweroff"
+            bridge.sendKeyChord(113, modifiers: [18]) // Alt + F2
+        case .macos:
+            command = reboot ? "osascript -e 'tell app \"System Events\" to restart'" : "osascript -e 'tell app \"System Events\" to shut down'"
+            bridge.sendKeyChord(32, modifiers: [91]) // Cmd + Space
+        default:
+            command = reboot ? "cmd /c shutdown /r /t 0" : "cmd /c shutdown /s /t 0"
+            bridge.sendKeyChord(82, modifiers: [91]) // Win + R
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self, self.isConnected else { return }
+            self.bridge.sendText(command)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                guard let self, self.isConnected else { return }
+                self.bridge.sendWindowsKeyCode(13, isDown: true)
+                self.bridge.sendWindowsKeyCode(13, isDown: false)
+            }
+        }
+    }
+
     func fileImportFailed() {
         transferStatus = NSLocalizedString("无法读取所选文件，请重试", comment: "")
         transferProgress = 0

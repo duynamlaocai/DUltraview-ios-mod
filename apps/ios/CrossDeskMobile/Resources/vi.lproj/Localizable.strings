@@ -404,3 +404,7 @@
 "鼠标左键" = "Chuột trái";
 "鼠标控制" = "Điều khiển chuột";
 "鼠标滚轮" = "Con lăn chuột";
+"远程关机" = "Tắt nguồn";
+"远程重启" = "Khởi động lại";
+"确认关闭远程电脑？" = "Tắt nguồn máy tính từ xa?";
+"确认重启远程电脑？" = "Khởi động lại máy tính từ xa?";
