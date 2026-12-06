@@ -117,32 +117,7 @@ struct ThirdPartyLicensesView: View {
                 }
                 .disabled(appUpdates.status == .checking)
             }
-            switch LicenseCatalog.bundled {
-            case .success(let catalog):
-                if let application = catalog.components.first(where: { $0.id == "crossdesk" }) {
-                    Section {
-                        NavigationLink(NSLocalizedString("软件许可", comment: "")) {
-                            ComponentLicenseView(component: application)
-                        }
-                        NavigationLink(NSLocalizedString("开源组件", comment: "")) {
-                            OpenSourceComponentsView(catalog: catalog)
-                        }
-                    } footer: {
-                        Text(NSLocalizedString("许可与版权声明可离线查阅。", comment: ""))
-                    }
-                }
-            case .failure:
-                VStack(spacing: 12) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.largeTitle)
-                    Text(NSLocalizedString("无法读取开源许可", comment: ""))
-                        .font(.headline)
-                    Text(NSLocalizedString("应用中的许可文件缺失或损坏，请重新安装应用。", comment: ""))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .padding()
-            }
+            /* Software License and Open-source Components hidden per request */
         }
         .readableContentWidth()
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
