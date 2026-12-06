@@ -430,7 +430,6 @@ private struct ConnectionHomeView: View {
     }
 
     private var announcementPlacement: ToolbarItemPlacement {
-        if #available(iOS 27.0, *) { return .topBarPinnedTrailing }
         return .navigationBarTrailing
     }
 

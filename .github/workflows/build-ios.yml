@@ -49,7 +49,7 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ github.token }}
       CROSSDESK_SOURCE_TAG: ${{ inputs.source_tag || '' }}
-      IOS_DEPLOYMENT_TARGET: "15.0"
+      IOS_DEPLOYMENT_TARGET: "16.0"
       # Exercise the minimum supported version; local builds may use newer Xmake.
       XMAKE_MIN_VERSION: "3.1.1"
 

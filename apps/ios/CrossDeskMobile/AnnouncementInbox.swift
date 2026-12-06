@@ -316,8 +316,8 @@ final class AnnouncementInbox: ObservableObject {
         }
         timeout = timer
         RunLoop.main.add(timer, forMode: .common)
-        */
         send?(data, id)
+        */
     }
 
     private func updateReadingState() {
