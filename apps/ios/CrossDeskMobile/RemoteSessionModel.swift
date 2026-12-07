@@ -212,7 +212,7 @@ private final class RemoteAudioPlayer {
     // with an Objective-C exception. Use the standard Float32 graph format.
     private let format = AVAudioFormat(standardFormatWithSampleRate: 48_000,
                                        channels: 1)!
-    private var enabled = true
+    private var enabled = false
     private var keepAliveActive = false
     private var queuedBuffers = 0
 
@@ -433,7 +433,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var displays: [String] = [NSLocalizedString("显示器 1", comment: "")]
     @Published private(set) var displaySizes: [CGSize] = []
     @Published var selectedDisplay = 0
-    @Published var audioEnabled = true
+    @Published var audioEnabled = false
     @Published private(set) var clipboardStatus = ""
     @Published private(set) var keyboardInputStatus = ""
     @Published var nativeTouchEnabled = false
@@ -909,6 +909,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         displaySizes = []
         selectedDisplay = 0
         connectionStatus = NSLocalizedString("未连接", comment: "")
+        audioEnabled = false
         audioPlayer.endSession()
         AppOrientation.endSession()
         appUpdates.checkIfNeeded()

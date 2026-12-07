@@ -414,3 +414,4 @@
 "%1$@ 分钟" = "%1$@ phút";
 "切换到其他应用时保持远程连接不断开。选择“始终保持连接”将一直运行，直到手动断开。" = "Giữ kết nối từ xa không bị ngắt khi chuyển sang ứng dụng khác. Chọn \"Luôn chạy (Vô hạn)\" để duy trì liên tục đến khi bạn tự ngắt kết nối.";
 "恢复默认排序" = "Khôi phục mặc định";
+"长按拖动图标可自由排序" = "Nhấn giữ và kéo thả để sắp xếp";

@@ -1318,6 +1318,7 @@ private struct FloatingSessionMenu: View {
     @State private var endpointsExpanded = false
     @State private var pendingPowerAction: PowerAction?
     @State private var isEditingOrder = false
+    @State private var draggedControlID: String?
     @State private var controlOrder: [String] = {
         let saved = UserDefaults.standard.stringArray(forKey: "crossdesk.mobile.control-menu-order.v1") ?? []
         return saved.isEmpty ? FloatingSessionMenu.defaultControlOrder : saved
@@ -1436,6 +1437,9 @@ private struct FloatingSessionMenu: View {
                 Button {
                     withAnimation(.easeInOut(duration: 0.16)) {
                         isEditingOrder.toggle()
+                        if !isEditingOrder {
+                            draggedControlID = nil
+                        }
                     }
                 } label: {
                     Text(isEditingOrder ? NSLocalizedString("完成", comment: "") : NSLocalizedString("编辑", comment: ""))
@@ -1476,8 +1480,12 @@ private struct FloatingSessionMenu: View {
             VStack(spacing: 9) {
                 controlsGrid
                 if isEditingOrder {
+                    Text(NSLocalizedString("长按拖动图标可自由排序", comment: ""))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     Button(NSLocalizedString("恢复默认排序", comment: "")) {
                         withAnimation(.easeInOut(duration: 0.16)) {
+                            draggedControlID = nil
                             controlOrder = Self.defaultControlOrder
                             UserDefaults.standard.set(controlOrder, forKey: "crossdesk.mobile.control-menu-order.v1")
                         }
@@ -1494,9 +1502,9 @@ private struct FloatingSessionMenu: View {
     @ViewBuilder private var controlsGrid: some View {
         let visibleIDs = visibleControlIDs()
         LazyVGrid(columns: columns, spacing: 7) {
-            ForEach(Array(visibleIDs.enumerated()), id: \.element) { index, id in
+            ForEach(visibleIDs, id: \.self) { id in
                 if isEditingOrder {
-                    reorderTile(id: id, index: index, visibleIDs: visibleIDs)
+                    reorderTile(id: id)
                 } else {
                     controlTile(for: id)
                 }
@@ -1522,38 +1530,26 @@ private struct FloatingSessionMenu: View {
         }
     }
 
-    private func reorderTile(id: String, index: Int, visibleIDs: [String]) -> some View {
-        VStack(spacing: 4) {
-            controlTile(for: id)
-                .allowsHitTesting(false)
-            HStack(spacing: 6) {
-                Button {
-                    moveControl(id, direction: -1, within: visibleIDs)
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.caption.weight(.bold))
-                        .frame(maxWidth: .infinity, minHeight: 24)
-                        .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .disabled(index == 0)
-                .opacity(index == 0 ? 0.35 : 1)
-
-                Button {
-                    moveControl(id, direction: 1, within: visibleIDs)
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
-                        .frame(maxWidth: .infinity, minHeight: 24)
-                        .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .disabled(index == visibleIDs.count - 1)
-                .opacity(index == visibleIDs.count - 1 ? 0.35 : 1)
+    private func reorderTile(id: String) -> some View {
+        controlTile(for: id)
+            .allowsHitTesting(false)
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(Color.blue.opacity(0.65), style: StrokeStyle(lineWidth: 1.4, dash: [4, 3]))
+            )
+            .opacity(draggedControlID == id ? 0.45 : 1.0)
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .onDrag {
+                draggedControlID = id
+                return NSItemProvider(object: id as NSString)
             }
-        }
-        .padding(4)
-        .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .onDrop(of: [UTType.text], delegate: ControlTileDropDelegate(
+                targetID: id,
+                draggedID: $draggedControlID,
+                onMove: { fromID, toID in
+                    moveControl(fromID: fromID, toID: toID)
+                }
+            ))
     }
 
     @ViewBuilder private var menuStatusAndTransfer: some View {
@@ -1621,19 +1617,17 @@ private struct FloatingSessionMenu: View {
         return order.filter { Self.defaultControlOrder.contains($0) && isControlVisible($0) }
     }
 
-    private func moveControl(_ id: String, direction: Int, within visible: [String]) {
-        guard let visibleIdx = visible.firstIndex(of: id) else { return }
-        let targetVisibleIdx = visibleIdx + direction
-        guard visible.indices.contains(targetVisibleIdx) else { return }
-        let targetID = visible[targetVisibleIdx]
+    private func moveControl(fromID: String, toID: String) {
+        guard fromID != toID else { return }
         var updated = controlOrder
         for item in Self.defaultControlOrder where !updated.contains(item) {
             updated.append(item)
         }
-        guard let i1 = updated.firstIndex(of: id),
-              let i2 = updated.firstIndex(of: targetID) else { return }
-        updated.swapAt(i1, i2)
+        guard let fromIndex = updated.firstIndex(of: fromID),
+              let toIndex = updated.firstIndex(of: toID) else { return }
         withAnimation(.easeInOut(duration: 0.16)) {
+            updated.move(fromOffsets: IndexSet(integer: fromIndex),
+                         toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex)
             controlOrder = updated
         }
         UserDefaults.standard.set(updated, forKey: "crossdesk.mobile.control-menu-order.v1")
@@ -2184,5 +2178,25 @@ private struct RemoteIBeamShape: Shape {
         path.move(to: CGPoint(x: rect.minX + 5, y: bottom))
         path.addLine(to: CGPoint(x: rect.maxX - 5, y: bottom))
         return path
+    }
+}
+
+private struct ControlTileDropDelegate: DropDelegate {
+    let targetID: String
+    @Binding var draggedID: String?
+    let onMove: (String, String) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let draggedID, draggedID != targetID else { return }
+        onMove(draggedID, targetID)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggedID = nil
+        return true
     }
 }
