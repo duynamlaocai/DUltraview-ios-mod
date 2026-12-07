@@ -206,17 +206,21 @@ private enum ConnectionCredentialStore {
 private final class RemoteAudioPlayer {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
+    private let keepAlivePlayer = AVAudioPlayerNode()
     private let queue = DispatchQueue(label: "cn.crossdesk.mobile.audio")
     // Older iOS audio units can reject an Int16 player-to-mixer connection
     // with an Objective-C exception. Use the standard Float32 graph format.
     private let format = AVAudioFormat(standardFormatWithSampleRate: 48_000,
                                        channels: 1)!
     private var enabled = true
+    private var keepAliveActive = false
     private var queuedBuffers = 0
 
     init() {
         engine.attach(player)
+        engine.attach(keepAlivePlayer)
         engine.connect(player, to: engine.mainMixerNode, format: format)
+        engine.connect(keepAlivePlayer, to: engine.mainMixerNode, format: format)
     }
 
     func setEnabled(_ value: Bool) {
@@ -226,8 +230,45 @@ private final class RemoteAudioPlayer {
                 self.startIfNeeded()
             } else {
                 self.player.stop()
-                self.engine.stop()
+                if !self.keepAliveActive {
+                    self.engine.stop()
+                }
                 self.queuedBuffers = 0
+            }
+        }
+    }
+
+    func beginBackgroundKeepAlive() {
+        queue.async {
+            guard !self.keepAliveActive else { return }
+            self.keepAliveActive = true
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+                try session.setActive(true)
+                if !self.engine.isRunning {
+                    try self.engine.start()
+                }
+                if let buffer = AVAudioPCMBuffer(pcmFormat: self.format, frameCapacity: 48_000) {
+                    buffer.frameLength = buffer.frameCapacity
+                    self.keepAlivePlayer.stop()
+                    self.keepAlivePlayer.scheduleBuffer(buffer, at: nil, options: .loops)
+                    self.keepAlivePlayer.play()
+                }
+            } catch {
+                // Ignore audio session error
+            }
+        }
+    }
+
+    func endBackgroundKeepAlive() {
+        queue.async {
+            guard self.keepAliveActive else { return }
+            self.keepAliveActive = false
+            self.keepAlivePlayer.stop()
+            if !self.enabled {
+                self.engine.stop()
+                try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
             }
         }
     }
@@ -235,7 +276,9 @@ private final class RemoteAudioPlayer {
     func endSession() {
         queue.async {
             self.enabled = false
+            self.keepAliveActive = false
             self.player.stop()
+            self.keepAlivePlayer.stop()
             self.engine.stop()
             self.queuedBuffers = 0
             try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
@@ -334,6 +377,20 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published var videoAdaptationPolicy = VideoAdaptationPolicy.saved {
         didSet { videoAdaptationPolicy.save() }
     }
+    private static let backgroundKeepAliveKey = "crossdesk.mobile.background-keep-alive-minutes"
+    @Published var backgroundKeepAliveMinutes: Int = {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "crossdesk.mobile.background-keep-alive-minutes") == nil { return 0 }
+        return min(20, max(0, defaults.integer(forKey: "crossdesk.mobile.background-keep-alive-minutes")))
+    }() {
+        didSet {
+            let clamped = min(20, max(0, backgroundKeepAliveMinutes))
+            if backgroundKeepAliveMinutes != clamped { backgroundKeepAliveMinutes = clamped; return }
+            UserDefaults.standard.set(clamped, forKey: Self.backgroundKeepAliveKey)
+        }
+    }
+    private var backgroundExpireWorkItem: DispatchWorkItem?
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     @Published var autoLandscape = UserDefaults.standard.object(forKey: AppOrientation.autoLandscapeKey) as? Bool ?? false {
         didSet { UserDefaults.standard.set(autoLandscape, forKey: AppOrientation.autoLandscapeKey) }
     }
@@ -513,6 +570,13 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     var privacyNoticeVisible: Bool { privacyNotice.isVisible }
 
     func applicationDidBecomeActive() {
+        backgroundExpireWorkItem?.cancel()
+        backgroundExpireWorkItem = nil
+        if backgroundTaskID != .invalid {
+            UIApplication.shared.endBackgroundTask(backgroundTaskID)
+            backgroundTaskID = .invalid
+        }
+        audioPlayer.endBackgroundKeepAlive()
         privacyClock = ProcessInfo.processInfo.systemUptime
         privacyScreen.tick(at: privacyClock)
         appIsActive = true
@@ -532,6 +596,26 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         privacyNotice.didEnterBackground()
         suspendVideoForBackground()
         suspendPresenceMonitoring()
+        guard isConnected || isConnecting else { return }
+        audioPlayer.beginBackgroundKeepAlive()
+        if backgroundTaskID == .invalid {
+            backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "CrossDeskKeepAlive") { [weak self] in
+                guard let self, self.backgroundTaskID != .invalid else { return }
+                UIApplication.shared.endBackgroundTask(self.backgroundTaskID)
+                self.backgroundTaskID = .invalid
+            }
+        }
+        backgroundExpireWorkItem?.cancel()
+        backgroundExpireWorkItem = nil
+        if backgroundKeepAliveMinutes > 0 {
+            let delay = TimeInterval(backgroundKeepAliveMinutes * 60)
+            let item = DispatchWorkItem { [weak self] in
+                guard let self, !self.appIsActive else { return }
+                self.disconnect()
+            }
+            backgroundExpireWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        }
     }
 
     func showPrivacyNotice() {

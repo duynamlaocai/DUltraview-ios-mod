@@ -1317,6 +1317,16 @@ private struct FloatingSessionMenu: View {
     @State private var page: Page = .controls
     @State private var endpointsExpanded = false
     @State private var pendingPowerAction: PowerAction?
+    @State private var isEditingOrder = false
+    @State private var controlOrder: [String] = {
+        let saved = UserDefaults.standard.stringArray(forKey: "crossdesk.mobile.control-menu-order.v1") ?? []
+        return saved.isEmpty ? FloatingSessionMenu.defaultControlOrder : saved
+    }()
+    private static let defaultControlOrder = [
+        "game", "keyboard", "touch", "mouse", "mouseMode",
+        "display", "video", "audio", "file", "network",
+        "sas", "clipboard", "privacy", "shutdown", "reboot"
+    ]
     @State private var displayedNetworkSnapshot: RemoteNetworkSnapshot
     @State private var displayedFrameSize: CGSize
     let showKeyboard: () -> Void
@@ -1423,6 +1433,19 @@ private struct FloatingSessionMenu: View {
                 Text(session.connectionStatus)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        isEditingOrder.toggle()
+                    }
+                } label: {
+                    Text(isEditingOrder ? NSLocalizedString("完成", comment: "") : NSLocalizedString("编辑", comment: ""))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(isEditingOrder ? Color.green : Color.blue, in: Capsule())
+                }
+                .buttonStyle(.plain)
             }
             Spacer()
             Button(action: close) {
@@ -1451,101 +1474,56 @@ private struct FloatingSessionMenu: View {
                                       endpointsExpanded: $endpointsExpanded)
         } else {
             VStack(spacing: 9) {
+                let visibleIDs = visibleControlIDs()
                 LazyVGrid(columns: columns, spacing: 7) {
-                    if session.isConnected {
-                        FloatingControlButton(title: gameActive ? NSLocalizedString("退出游戏模式", comment: "") : NSLocalizedString("游戏模式", comment: ""),
-                                              symbol: "gamecontroller", selected: gameActive, action: toggleGame)
-                    }
-                    if !gameActive {
-                        FloatingControlButton(title: NSLocalizedString("键盘", comment: ""), symbol: "keyboard",
-                                              action: showKeyboard)
-                        if session.supportsNativeTouch {
-                            FloatingControlButton(title: NSLocalizedString("原生触控", comment: ""),
-                                                  symbol: "hand.point.up.left", selected: session.nativeTouchEnabled) {
-                                releaseMouse()
-                                session.nativeTouchEnabled.toggle()
-                            }
-                        }
-                        if !session.nativeTouchEnabled {
-                            FloatingControlButton(title: virtualMouseVisible ? NSLocalizedString("收起鼠标", comment: "") : NSLocalizedString("虚拟鼠标", comment: ""),
-                                                  symbol: "computermouse", action: toggleMouse)
-                            FloatingControlButton(
-                                title: session.mouseControlMode == .relative ? NSLocalizedString("相对鼠标", comment: "") : NSLocalizedString("绝对鼠标", comment: ""),
-                                symbol: "computermouse",
-                                action: {
-                                    session.mouseControlMode = session.mouseControlMode == .relative
-                                        ? .absolute : .relative
-                                }
-                            )
-                        }
-                    }
-                    Menu {
-                        ForEach(Array(session.displays.enumerated()), id: \.offset) { index, name in
-                            Button {
-                                releaseMouse()
-                                session.selectDisplay(index)
-                            } label: {
-                                if index == session.selectedDisplay {
-                                    Label(name, systemImage: "checkmark")
-                                } else {
-                                    Text(name)
-                                }
-                            }
-                        }
-                    } label: {
-                        FloatingControlLabel(title: NSLocalizedString("显示器", comment: ""), symbol: "display")
-                    }
-                    .buttonStyle(.plain)
+                    ForEach(Array(visibleIDs.enumerated()), id: \.element) { index, id in
+                        if isEditingOrder {
+                            VStack(spacing: 4) {
+                                controlTile(for: id)
+                                    .allowsHitTesting(false)
+                                HStack(spacing: 6) {
+                                    Button {
+                                        moveControl(id, direction: -1, within: visibleIDs)
+                                    } label: {
+                                        Image(systemName: "chevron.left")
+                                            .font(.caption.weight(.bold))
+                                            .frame(maxWidth: .infinity, minHeight: 24)
+                                            .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 6))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(index == 0)
+                                    .opacity(index == 0 ? 0.35 : 1)
 
-                    FloatingControlButton(title: NSLocalizedString("画面设置", comment: ""), symbol: "slider.horizontal.3") {
-                        page = .videoSettings
+                                    Button {
+                                        moveControl(id, direction: 1, within: visibleIDs)
+                                    } label: {
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.bold))
+                                            .frame(maxWidth: .infinity, minHeight: 24)
+                                            .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 6))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(index == visibleIDs.count - 1)
+                                    .opacity(index == visibleIDs.count - 1 ? 0.35 : 1)
+                                }
+                            }
+                            .padding(4)
+                            .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                        } else {
+                            controlTile(for: id)
+                        }
                     }
-                    FloatingControlButton(
-                        title: session.audioEnabled ? NSLocalizedString("声音", comment: "") : NSLocalizedString("静音", comment: ""),
-                        symbol: session.audioEnabled ? "speaker.wave.2" : "speaker.slash",
-                        action: session.toggleAudio
-                    )
-                    FloatingControlButton(title: NSLocalizedString("发送文件", comment: ""),
-                                          symbol: "folder.badge.plus",
-                                          action: chooseFile)
-                    FloatingControlButton(title: NSLocalizedString("网络状态", comment: ""), symbol: "chart.bar.xaxis") {
-                        endpointsExpanded = false
-                        page = .networkStats
+                }
+                if isEditingOrder {
+                    Button(NSLocalizedString("恢复默认排序", comment: "")) {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            controlOrder = Self.defaultControlOrder
+                            UserDefaults.standard.set(controlOrder, forKey: "crossdesk.mobile.control-menu-order.v1")
+                        }
                     }
-                    if session.remotePlatform == .windows {
-                        FloatingControlButton(title: "Ctrl+Alt+Del",
-                                              symbol: "lock.trianglebadge.exclamationmark",
-                                              action: session.sendSecureAttention)
-                    }
-                    FloatingControlButton(title: NSLocalizedString("剪贴板", comment: ""), symbol: "doc.on.clipboard",
-                                          action: session.sendClipboard)
-                    if session.privacyScreen.desktopAvailable {
-                        FloatingControlButton(
-                            title: session.privacyScreen.buttonTitle(at: session.privacyClock),
-                            symbol: session.privacyScreen.enabled(at: session.privacyClock) ? "eye.slash" : "eye",
-                            selected: session.privacyScreen.enabled(at: session.privacyClock),
-                            action: session.togglePrivacyScreen
-                        )
-                        .disabled(!session.isConnected || !session.privacyScreen.canToggle(at: session.privacyClock))
-                        .opacity(session.isConnected && session.privacyScreen.canToggle(at: session.privacyClock) ? 1 : 0.45)
-                        .accessibilityLabel(NSLocalizedString("隐私屏", comment: ""))
-                        .accessibilityValue(session.privacyScreen.status(at: session.privacyClock))
-                        .accessibilityHint(session.privacyScreen.active ? NSLocalizedString("关闭隐私屏", comment: "") : NSLocalizedString("开启隐私屏", comment: ""))
-                    }
-                    FloatingControlButton(
-                        title: NSLocalizedString("远程关机", comment: ""),
-                        symbol: "power",
-                        action: { pendingPowerAction = .shutdown }
-                    )
-                    .disabled(!session.isConnected)
-                    .opacity(session.isConnected ? 1 : 0.45)
-                    FloatingControlButton(
-                        title: NSLocalizedString("远程重启", comment: ""),
-                        symbol: "arrow.clockwise.circle",
-                        action: { pendingPowerAction = .reboot }
-                    )
-                    .disabled(!session.isConnected)
-                    .opacity(session.isConnected ? 1 : 0.45)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.blue)
+                    .buttonStyle(.plain)
                 }
                 .alert(item: $pendingPowerAction) { action in
                     Alert(
@@ -1609,6 +1587,141 @@ private struct FloatingSessionMenu: View {
         }
         .buttonStyle(.borderedProminent)
         .tint(.red)
+    }
+
+    private func isControlVisible(_ id: String) -> Bool {
+        switch id {
+        case "game": return session.isConnected
+        case "keyboard": return !gameActive
+        case "touch": return !gameActive && session.supportsNativeTouch
+        case "mouse", "mouseMode": return !gameActive && !session.nativeTouchEnabled
+        case "sas": return session.remotePlatform == .windows
+        case "privacy": return session.privacyScreen.desktopAvailable
+        default: return true
+        }
+    }
+
+    private func visibleControlIDs() -> [String] {
+        var order = controlOrder
+        for id in Self.defaultControlOrder where !order.contains(id) {
+            order.append(id)
+        }
+        return order.filter { Self.defaultControlOrder.contains($0) && isControlVisible($0) }
+    }
+
+    private func moveControl(_ id: String, direction: Int, within visible: [String]) {
+        guard let visibleIdx = visible.firstIndex(of: id) else { return }
+        let targetVisibleIdx = visibleIdx + direction
+        guard visible.indices.contains(targetVisibleIdx) else { return }
+        let targetID = visible[targetVisibleIdx]
+        var updated = controlOrder
+        for item in Self.defaultControlOrder where !updated.contains(item) {
+            updated.append(item)
+        }
+        guard let i1 = updated.firstIndex(of: id),
+              let i2 = updated.firstIndex(of: targetID) else { return }
+        updated.swapAt(i1, i2)
+        withAnimation(.easeInOut(duration: 0.16)) {
+            controlOrder = updated
+        }
+        UserDefaults.standard.set(updated, forKey: "crossdesk.mobile.control-menu-order.v1")
+    }
+
+    @ViewBuilder
+    private func controlTile(for id: String) -> some View {
+        switch id {
+        case "game":
+            FloatingControlButton(title: gameActive ? NSLocalizedString("退出游戏模式", comment: "") : NSLocalizedString("游戏模式", comment: ""),
+                                  symbol: "gamecontroller", selected: gameActive, action: toggleGame)
+        case "keyboard":
+            FloatingControlButton(title: NSLocalizedString("键盘", comment: ""), symbol: "keyboard", action: showKeyboard)
+        case "touch":
+            FloatingControlButton(title: NSLocalizedString("原生触控", comment: ""),
+                                  symbol: "hand.point.up.left", selected: session.nativeTouchEnabled) {
+                releaseMouse()
+                session.nativeTouchEnabled.toggle()
+            }
+        case "mouse":
+            FloatingControlButton(title: virtualMouseVisible ? NSLocalizedString("收起鼠标", comment: "") : NSLocalizedString("虚拟鼠标", comment: ""),
+                                  symbol: "computermouse", action: toggleMouse)
+        case "mouseMode":
+            FloatingControlButton(
+                title: session.mouseControlMode == .relative ? NSLocalizedString("相对鼠标", comment: "") : NSLocalizedString("绝对鼠标", comment: ""),
+                symbol: "computermouse",
+                action: {
+                    session.mouseControlMode = session.mouseControlMode == .relative ? .absolute : .relative
+                }
+            )
+        case "display":
+            Menu {
+                ForEach(Array(session.displays.enumerated()), id: \.offset) { index, name in
+                    Button {
+                        releaseMouse()
+                        session.selectDisplay(index)
+                    } label: {
+                        if index == session.selectedDisplay {
+                            Label(name, systemImage: "checkmark")
+                        } else {
+                            Text(name)
+                        }
+                    }
+                }
+            } label: {
+                FloatingControlLabel(title: NSLocalizedString("显示器", comment: ""), symbol: "display")
+            }
+            .buttonStyle(.plain)
+        case "video":
+            FloatingControlButton(title: NSLocalizedString("画面设置", comment: ""), symbol: "slider.horizontal.3") {
+                page = .videoSettings
+            }
+        case "audio":
+            FloatingControlButton(
+                title: session.audioEnabled ? NSLocalizedString("声音", comment: "") : NSLocalizedString("静音", comment: ""),
+                symbol: session.audioEnabled ? "speaker.wave.2" : "speaker.slash",
+                action: session.toggleAudio
+            )
+        case "file":
+            FloatingControlButton(title: NSLocalizedString("发送文件", comment: ""), symbol: "folder.badge.plus", action: chooseFile)
+        case "network":
+            FloatingControlButton(title: NSLocalizedString("网络状态", comment: ""), symbol: "chart.bar.xaxis") {
+                endpointsExpanded = false
+                page = .networkStats
+            }
+        case "sas":
+            FloatingControlButton(title: "Ctrl+Alt+Del", symbol: "lock.trianglebadge.exclamationmark", action: session.sendSecureAttention)
+        case "clipboard":
+            FloatingControlButton(title: NSLocalizedString("剪贴板", comment: ""), symbol: "doc.on.clipboard", action: session.sendClipboard)
+        case "privacy":
+            FloatingControlButton(
+                title: session.privacyScreen.buttonTitle(at: session.privacyClock),
+                symbol: session.privacyScreen.enabled(at: session.privacyClock) ? "eye.slash" : "eye",
+                selected: session.privacyScreen.enabled(at: session.privacyClock),
+                action: session.togglePrivacyScreen
+            )
+            .disabled(!session.isConnected || !session.privacyScreen.canToggle(at: session.privacyClock))
+            .opacity(session.isConnected && session.privacyScreen.canToggle(at: session.privacyClock) ? 1 : 0.45)
+            .accessibilityLabel(NSLocalizedString("隐私屏", comment: ""))
+            .accessibilityValue(session.privacyScreen.status(at: session.privacyClock))
+            .accessibilityHint(session.privacyScreen.active ? NSLocalizedString("关闭隐私屏", comment: "") : NSLocalizedString("开启隐私屏", comment: ""))
+        case "shutdown":
+            FloatingControlButton(
+                title: NSLocalizedString("远程关机", comment: ""),
+                symbol: "power",
+                action: { pendingPowerAction = .shutdown }
+            )
+            .disabled(!session.isConnected)
+            .opacity(session.isConnected ? 1 : 0.45)
+        case "reboot":
+            FloatingControlButton(
+                title: NSLocalizedString("远程重启", comment: ""),
+                symbol: "arrow.clockwise.circle",
+                action: { pendingPowerAction = .reboot }
+            )
+            .disabled(!session.isConnected)
+            .opacity(session.isConnected ? 1 : 0.45)
+        default:
+            EmptyView()
+        }
     }
 }
 

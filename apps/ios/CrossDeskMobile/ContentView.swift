@@ -1108,6 +1108,18 @@ private struct ServerSettingsView: View {
                 Text(NSLocalizedString("默认关闭。开启后，iPhone 连接时进入并保持横屏；关闭时跟随设备方向。iPad 不受影响。", comment: ""))
             }
             Section {
+                Picker(NSLocalizedString("后台运行时间", comment: ""), selection: $session.backgroundKeepAliveMinutes) {
+                    Text(NSLocalizedString("始终保持连接（无限制）", comment: "")).tag(0)
+                    ForEach(1...20, id: \.self) { minute in
+                        Text(String(format: NSLocalizedString("%1$@ 分钟", comment: ""), "\(minute)")).tag(minute)
+                    }
+                }
+            } header: {
+                Text(NSLocalizedString("后台保活", comment: ""))
+            } footer: {
+                Text(NSLocalizedString("切换到其他应用时保持远程连接不断开。选择“始终保持连接”将一直运行，直到手动断开。", comment: ""))
+            }
+            Section {
                 DisclosureGroup(isExpanded: $serverConfigurationExpanded) {
                     Toggle(NSLocalizedString("使用自定义服务器", comment: ""), isOn: $usesCustomServer)
                     if usesCustomServer {
