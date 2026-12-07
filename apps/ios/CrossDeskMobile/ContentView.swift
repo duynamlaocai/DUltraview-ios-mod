@@ -1,3 +1,4 @@
+import Darwin
 import SwiftUI
 import UIKit
 
@@ -204,6 +205,7 @@ private struct ConnectionHomeView: View {
     @State private var groupFilter: String?
     @State private var groupDevice: RecentConnection?
     @State private var groupToDelete: (name: String, history: ConnectionHistory)?
+    @State private var wolSheetVisible = false
 
     private let connectionAccent = Color(red: 0.18, green: 0.48, blue: 0.86)
     private let connectionAccentEnd = Color(red: 0.12, green: 0.38, blue: 0.78)
@@ -350,6 +352,9 @@ private struct ConnectionHomeView: View {
                 session.editRecentConnection(device.id, groups: groups)
             }
             .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $wolSheetVisible) {
+            WakeOnLanSheet()
         }
         .onValueChange(of: session.history) { _ in
             passwordPromptVisible = false
@@ -511,6 +516,33 @@ private struct ConnectionHomeView: View {
                 .opacity(trimmedRemoteID.isEmpty || session.isConnecting ? 0.45 : 1)
                 .accessibilityLabel(NSLocalizedString("连接", comment: ""))
             }
+
+            Button {
+                remoteIDFocused = false
+                wolSheetVisible = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "power")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.green)
+                    Text(NSLocalizedString("远程开机 (Wake-on-LAN)", comment: ""))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 42)
+                .background(Color(.systemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color(.separator).opacity(0.32), lineWidth: 1)
+                }
+            }
+            .buttonStyle(.plain)
         }
         .padding(18)
         .background(Color(.secondarySystemGroupedBackground),
@@ -1379,5 +1411,361 @@ private struct SavedPasswordsView: View {
                 }
             }
         }
+    }
+}
+
+private struct WakeOnLanTarget: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var macAddress: String
+    var host: String
+    var port: UInt16
+}
+
+private enum WakeOnLanStore {
+    private static let storageKey = "crossdesk.mobile.wol-targets.v1"
+
+    static func load() -> [WakeOnLanTarget] {
+        guard let data = UserDefaults.standard.data(forKey: storageKey),
+              let targets = try? JSONDecoder().decode([WakeOnLanTarget].self, from: data) else {
+            return []
+        }
+        return targets
+    }
+
+    static func save(_ targets: [WakeOnLanTarget]) {
+        guard let data = try? JSONEncoder().encode(targets) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
+}
+
+private enum WakeOnLanSender {
+    enum SendError: LocalizedError {
+        case invalidMac
+        case invalidPort
+        case resolveFailed(String)
+        case socketFailed(Int32)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidMac:
+                return NSLocalizedString("MAC 地址格式无效（示例：AA:BB:CC:DD:EE:FF）", comment: "")
+            case .invalidPort:
+                return NSLocalizedString("UDP 端口无效（1 - 65535）", comment: "")
+            case .resolveFailed(let host):
+                return String(format: NSLocalizedString("无法解析目标地址：%1$@", comment: ""), host)
+            case .socketFailed(let code):
+                return String(format: NSLocalizedString("发送失败（错误码 %1$@）", comment: ""), String(code))
+            }
+        }
+    }
+
+    static func parseMac(_ raw: String) -> [UInt8]? {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ":", with: "")
+            .replacingOccurrences(of: "-", with: "")
+            .replacingOccurrences(of: ".", with: "")
+            .replacingOccurrences(of: " ", with: "")
+        guard cleaned.count == 12 else { return nil }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(6)
+        var index = cleaned.startIndex
+        for _ in 0..<6 {
+            let next = cleaned.index(index, offsetBy: 2)
+            guard let byte = UInt8(cleaned[index..<next], radix: 16) else { return nil }
+            bytes.append(byte)
+            index = next
+        }
+        return bytes
+    }
+
+    static func formatMac(_ bytes: [UInt8]) -> String {
+        bytes.map { String(format: "%02X", $0) }.joined(separator: ":")
+    }
+
+    private static func localBroadcastAddresses() -> [String] {
+        var result: [String] = []
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else {
+            return ["255.255.255.255"]
+        }
+        defer { freeifaddrs(first) }
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let ifa = cursor {
+            let flags = Int32(ifa.pointee.ifa_flags)
+            if (flags & IFF_UP) != 0 && (flags & IFF_BROADCAST) != 0,
+               let broad = ifa.pointee.ifa_broadaddr,
+               broad.pointee.sa_family == sa_family_t(AF_INET) {
+                var hostBuffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(broad, socklen_t(broad.pointee.sa_len),
+                               &hostBuffer, socklen_t(hostBuffer.count),
+                               nil, 0, NI_NUMERICHOST) == 0 {
+                    let ip = String(cString: hostBuffer)
+                    if !ip.isEmpty && !result.contains(ip) {
+                        result.append(ip)
+                    }
+                }
+            }
+            cursor = ifa.pointee.ifa_next
+        }
+        if !result.contains("255.255.255.255") {
+            result.append("255.255.255.255")
+        }
+        return result
+    }
+
+    static func send(macRaw: String,
+                     hostRaw: String,
+                     port: UInt16,
+                     completion: @escaping (Result<String, Error>) -> Void) {
+        guard let macBytes = parseMac(macRaw) else {
+            completion(.failure(SendError.invalidMac))
+            return
+        }
+        guard port > 0 else {
+            completion(.failure(SendError.invalidPort))
+            return
+        }
+        let normalizedMac = formatMac(macBytes)
+        let trimmedHost = hostRaw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let packet = [UInt8](repeating: 0xFF, count: 6) + Array(repeating: macBytes, count: 16).flatMap { $0 }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let hosts = (trimmedHost.isEmpty || trimmedHost == "255.255.255.255")
+                ? localBroadcastAddresses()
+                : [trimmedHost]
+
+            var sentAny = false
+            var lastError: Error?
+
+            for targetHost in hosts {
+                var hints = addrinfo(
+                    ai_flags: 0,
+                    ai_family: AF_UNSPEC,
+                    ai_socktype: SOCK_DGRAM,
+                    ai_protocol: IPPROTO_UDP,
+                    ai_addrlen: 0,
+                    ai_canonname: nil,
+                    ai_addr: nil,
+                    ai_next: nil
+                )
+                var res: UnsafeMutablePointer<addrinfo>?
+                let portStr = String(port)
+                let status = getaddrinfo(targetHost, portStr, &hints, &res)
+                if status != 0 || res == nil {
+                    lastError = SendError.resolveFailed(targetHost)
+                    continue
+                }
+                defer { freeaddrinfo(res) }
+
+                var ptr = res
+                while let info = ptr {
+                    let sock = Darwin.socket(info.pointee.ai_family, info.pointee.ai_socktype, info.pointee.ai_protocol)
+                    if sock >= 0 {
+                        var broadcast: Int32 = 1
+                        setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast, socklen_t(MemoryLayout<Int32>.size))
+                        for burst in 0..<3 {
+                            let sent = packet.withUnsafeBytes { rawBuf in
+                                sendto(sock, rawBuf.baseAddress, packet.count, 0, info.pointee.ai_addr, info.pointee.ai_addrlen)
+                            }
+                            if sent == packet.count {
+                                sentAny = true
+                            } else {
+                                lastError = SendError.socketFailed(errno)
+                            }
+                            if burst < 2 {
+                                usleep(40_000)
+                            }
+                        }
+                        Darwin.close(sock)
+                        if sentAny { break }
+                    } else {
+                        lastError = SendError.socketFailed(errno)
+                    }
+                    ptr = info.pointee.ai_next
+                }
+            }
+
+            DispatchQueue.main.async {
+                if sentAny {
+                    let displayHost = trimmedHost.isEmpty ? "255.255.255.255" : trimmedHost
+                    completion(.success(String(format: NSLocalizedString("已向 %1$@ (%2$@:%3$@) 发送开机指令", comment: ""),
+                                               normalizedMac, displayHost, String(port))))
+                } else {
+                    completion(.failure(lastError ?? SendError.socketFailed(errno)))
+                }
+            }
+        }
+    }
+}
+
+private struct WakeOnLanSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var targets: [WakeOnLanTarget] = WakeOnLanStore.load()
+    @State private var nameInput = ""
+    @State private var macInput = ""
+    @State private var hostInput = "255.255.255.255"
+    @State private var portInput = "9"
+    @State private var statusMessage: String?
+    @State private var statusIsError = false
+    @State private var sending = false
+
+    private var parsedPort: UInt16 {
+        UInt16(portInput.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 9
+    }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                if !targets.isEmpty {
+                    Section(header: Text(NSLocalizedString("已保存的电脑", comment: ""))) {
+                        ForEach(targets) { target in
+                            HStack(spacing: 10) {
+                                Button {
+                                    nameInput = target.name
+                                    macInput = target.macAddress
+                                    hostInput = target.host
+                                    portInput = String(target.port)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(target.name.isEmpty ? target.macAddress : target.name)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                        Text("\(target.macAddress) • \(target.host):\(target.port)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .monospacedDigit()
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    wake(mac: target.macAddress, host: target.host, port: target.port)
+                                } label: {
+                                    Label(NSLocalizedString("开机", comment: ""), systemImage: "power")
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .foregroundStyle(.white)
+                                        .background(Color.green, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(sending)
+                            }
+                        }
+                        .onDelete { offsets in
+                            targets.remove(atOffsets: offsets)
+                            WakeOnLanStore.save(targets)
+                        }
+                    }
+                }
+
+                Section(header: Text(NSLocalizedString("电脑网络信息", comment: ""))) {
+                    TextField(NSLocalizedString("电脑名称（可选）", comment: ""), text: $nameInput)
+                    TextField(NSLocalizedString("MAC 地址 (AA:BB:CC:DD:EE:FF)", comment: ""), text: $macInput)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .monospacedDigit()
+                    TextField(NSLocalizedString("IP / 广播地址 / DDNS", comment: ""), text: $hostInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    TextField(NSLocalizedString("UDP 端口（默认 9）", comment: ""), text: $portInput)
+                        .keyboardType(.numberPad)
+                }
+
+                Section {
+                    Button {
+                        wake(mac: macInput, host: hostInput, port: parsedPort)
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Label(NSLocalizedString("立即发送开机指令", comment: ""), systemImage: "power")
+                                .font(.headline)
+                            Spacer()
+                        }
+                    }
+                    .foregroundStyle(.green)
+                    .disabled(sending || macInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    Button {
+                        saveCurrentTarget()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Text(NSLocalizedString("保存到列表", comment: ""))
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                        }
+                    }
+                    .disabled(WakeOnLanSender.parseMac(macInput) == nil)
+                }
+
+                if let statusMessage {
+                    Section {
+                        Text(statusMessage)
+                            .font(.footnote)
+                            .foregroundStyle(statusIsError ? .red : .green)
+                    }
+                }
+
+                Section {
+                    Text(NSLocalizedString("需在目标电脑 BIOS 与网卡设置中开启 Wake on LAN。同一 Wi-Fi/局域网保持 255.255.255.255；若从外网开机，请填写公网 IP 或 DDNS 并在路由器映射 UDP 9 端口。", comment: ""))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle(NSLocalizedString("远程开机 (Wake-on-LAN)", comment: ""))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(NSLocalizedString("关闭", comment: "")) {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private func wake(mac: String, host: String, port: UInt16) {
+        sending = true
+        statusMessage = nil
+        WakeOnLanSender.send(macRaw: mac, hostRaw: host, port: port) { result in
+            sending = false
+            switch result {
+            case .success(let msg):
+                statusIsError = false
+                statusMessage = msg
+            case .failure(let err):
+                statusIsError = true
+                statusMessage = err.localizedDescription
+            }
+        }
+    }
+
+    private func saveCurrentTarget() {
+        guard let macBytes = WakeOnLanSender.parseMac(macInput) else {
+            statusIsError = true
+            statusMessage = WakeOnLanSender.SendError.invalidMac.localizedDescription
+            return
+        }
+        let normalizedMac = WakeOnLanSender.formatMac(macBytes)
+        let host = hostInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalHost = host.isEmpty ? "255.255.255.255" : host
+        let newTarget = WakeOnLanTarget(
+            name: nameInput.trimmingCharacters(in: .whitespacesAndNewlines),
+            macAddress: normalizedMac,
+            host: finalHost,
+            port: parsedPort
+        )
+        if let idx = targets.firstIndex(where: { $0.macAddress == normalizedMac }) {
+            targets[idx] = newTarget
+        } else {
+            targets.insert(newTarget, at: 0)
+        }
+        WakeOnLanStore.save(targets)
+        statusIsError = false
+        statusMessage = NSLocalizedString("已保存电脑配置", comment: "")
     }
 }
