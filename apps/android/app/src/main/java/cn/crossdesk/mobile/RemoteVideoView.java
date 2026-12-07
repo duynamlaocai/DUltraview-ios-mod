@@ -29,6 +29,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     final RemoteMouseInput mouseInput;
     java.util.function.IntConsumer videoBottomChanged;
     Runnable remoteFocusChanged;
+    Runnable onScreenTap;
     private VirtualMouseBar virtualMouse;
     private float virtualX = Float.NaN, virtualY, tipMaxX, tipMaxY;
     private boolean showHardwareCursor;
@@ -162,7 +163,9 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return point(e); }
             @Override public boolean onSingleTapUp(MotionEvent e) {
-                if (!twoFinger && !suppressPointerGesture() && point(e)) cursor.performClick(); return true;
+                if (!twoFinger && !suppressPointerGesture() && point(e)) cursor.performClick();
+                if (!twoFinger && onScreenTap != null) onScreenTap.run();
+                return true;
             }
             @Override public void onLongPress(MotionEvent e) { if (!twoFinger && !dragging && !suppressPointerGesture() && point(e)) click(3, 4); }
             @Override public boolean onScroll(MotionEvent first, MotionEvent current, float dx, float dy) {

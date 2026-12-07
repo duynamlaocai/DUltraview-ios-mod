@@ -170,4 +170,38 @@ final class RecentConnections {
         secrets.remove(credential(server,id));
         RemotePreviewStore.get(context).remove(server,id);
     }
+    boolean savePassword(String server, String id, String password) {
+        String trimmed = password == null ? "" : password.trim();
+        if (trimmed.isEmpty()) return false;
+        JSONArray all = list(server);
+        JSONObject item = find(all, id);
+        if (item == null) return false;
+        try {
+            if (id.contains(":") && NativeSession.isDomainEndpoint(id)) {
+                String fp = fingerprint(server, id);
+                String ref = item.optString("credentialRef");
+                if (fp.isEmpty() || ref.isEmpty()) return false;
+                secrets.put(boundCredential(server, id, ref), fp + ":" + trimmed);
+            } else {
+                secrets.put(credential(server, id), trimmed);
+            }
+            item.put("remember", true);
+            return preferences.edit().putString(key(server), all.toString()).commit();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+    boolean removeSavedPassword(String server, String id) {
+        JSONArray all = list(server);
+        JSONObject item = find(all, id);
+        if (item == null) return false;
+        try {
+            removeBound(server, item);
+            secrets.remove(credential(server, id));
+            item.put("remember", false);
+            return preferences.edit().putString(key(server), all.toString()).commit();
+        } catch (Exception e) {
+            return false;
+        }
+    }
 }

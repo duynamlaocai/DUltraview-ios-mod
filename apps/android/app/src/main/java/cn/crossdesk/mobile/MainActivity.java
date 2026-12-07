@@ -580,6 +580,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void disconnect(){confirmDisconnect();}public void display(){selectDisplay();}public void clipboard(){MainActivity.this.clipboard();}
             public void sendFile(){chooseFile();}public void saveFile(){saveReceivedFile();}public void secureAttention(){MainActivity.this.secureAttention();}
             public void togglePrivacy(){if(ready&&session!=null)session.togglePrivacy();}
+            public void shutdownRemote(){executeRemotePowerCommand(false);}
+            public void rebootRemote(){executeRemotePowerCommand(true);}
             public void key(int code){tapKey(code);}
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){if(ready&&session!=null)session.chord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
@@ -590,7 +592,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });controls.setHostPlatform(hostPlatform);controls.setRelative(preferences.getBoolean("relativeMouse",true));controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         controls.attachGamePad(session,video);
         video.videoBottomChanged = controls::videoBottomChanged;
-        controls.attachMouseBar(safeArea,safeArea.indexOfChild(root),new VirtualMouseBar(ui,video.mouseInput));
+        VirtualMouseBar mouseBarView = new VirtualMouseBar(ui, video.mouseInput);
+        controls.attachMouseBar(safeArea, safeArea.indexOfChild(root), mouseBarView);
+        video.onScreenTap = mouseBarView::shrinkImmediate;
         privacyChanged();
         video.remoteFocusChanged=()->{if(controls!=null)controls.resetKeyboardContext();};
         controls.requestApplyInsets();
@@ -642,7 +646,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         accessHint.setPadding(dp(16), dp(4), dp(16), dp(16));
         content.addView(accessHint);
         LinearLayout trust=section(content,L10n.tr("本机配对信息"),MobileUi.SETTINGS_CARD_RADIUS);
-        link(trust,L10n.tr("查看指纹"),"",this::showPairingInfo);ui.gap(content,28);
+        link(trust,L10n.tr("查看指纹"),"",this::showPairingInfo);ui.divider(trust);
+        link(trust,L10n.tr("已保存密码管理"),"",this::savedPasswordsPage);ui.gap(content,28);
         LinearLayout privacy=section(content,L10n.tr("隐私"),MobileUi.SETTINGS_CARD_RADIUS);link(privacy,L10n.tr("隐私与授权"),preferences.getBoolean("networkConsent",false)?L10n.tr("已授权"):L10n.tr("未授权"),this::privacyPage);ui.divider(privacy);
         LinearLayout preview=row();preview.setPadding(dp(16),dp(10),dp(16),dp(10));preview.addView(text(L10n.tr("保存远程画面预览"),16,false),new LinearLayout.LayoutParams(0,-2,1));previewSwitch=new Switch(this);previewSwitch.setContentDescription(L10n.tr("保存远程画面预览"));preview.addView(previewSwitch);privacy.addView(preview);
         previewSwitch.setOnCheckedChangeListener((button,checked)->{if(updatingPreviewSwitch)return;if(checked){renderPreviews();confirmPreviewSaving();}else previews.setEnabled(false);});
@@ -651,6 +656,88 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         ui.gap(content,28);LinearLayout about=section(content,"",MobileUi.SETTINGS_CARD_RADIUS);LinearLayout aboutLink=link(about,L10n.tr("关于"),L10n.tr("新版本"),this::about);aboutUpdateRow=aboutLink;
         aboutUpdateLabel=(TextView)aboutLink.getChildAt(1);aboutUpdateLabel.setPadding(0,0,dp(8),0);
         aboutUpdateDot=updateDot();LinearLayout.LayoutParams dotPosition=new LinearLayout.LayoutParams(dp(8),dp(8));dotPosition.setMarginEnd(dp(8));aboutLink.addView(aboutUpdateDot,2,dotPosition);renderAppUpdates();
+    }
+    private void savedPasswordsPage(){
+        LinearLayout content=formPage("saved-passwords",L10n.tr("已保存密码管理"),this::settings);
+        String endpoint=currentHistoryEndpoint();
+        JSONArray records=recents.list(endpoint);
+        if(records.length()==0){
+            LinearLayout empty=section(content,"",MobileUi.SETTINGS_CARD_RADIUS);
+            TextView msg=text(L10n.tr("还没有已保存的 ID 密码"),18,false);msg.setTextColor(SECONDARY);msg.setPadding(dp(16),dp(16),dp(16),dp(16));
+            empty.addView(msg);return;
+        }
+        LinearLayout list=section(content,"",MobileUi.SETTINGS_CARD_RADIUS);
+        for(int i=0;i<records.length();i++){
+            JSONObject item=records.optJSONObject(i);if(item==null)continue;
+            if(i>0)ui.divider(list);
+            String id=item.optString("id");
+            String name=RecentConnections.displayName(item);
+            String pw="";
+            try{if(item.optBoolean("remember"))pw=recents.password(endpoint,id);}catch(Exception ignored){}
+            final String savedPw=pw;
+            final boolean hasPw=!savedPw.isEmpty();
+            LinearLayout card=column();card.setPadding(dp(16),dp(14),dp(16),dp(14));
+            TextView title=text(name,20,true);card.addView(title);
+            TextView idView=text(id,14,false);idView.setTextColor(SECONDARY);idView.setTypeface(Typeface.MONOSPACE);card.addView(idView);
+            ui.gap(card,8);
+            final boolean[] revealed={false};
+            TextView pwView=text(hasPw?"••••••":"—",19,true);
+            pwView.setTypeface(Typeface.MONOSPACE);pwView.setTextIsSelectable(true);
+            pwView.setTextColor(hasPw?INK:SECONDARY);
+            card.addView(pwView);
+            ui.gap(card,8);
+            LinearLayout btns=row();
+            if(hasPw){
+                TextView toggleBtn=ui.action(L10n.tr("显示密码"),BLUE,null);
+                toggleBtn.setOnClickListener(v->{
+                    revealed[0]=!revealed[0];
+                    pwView.setText(revealed[0]?savedPw:"••••••");
+                    toggleBtn.setText(revealed[0]?L10n.tr("隐藏密码"):L10n.tr("显示密码"));
+                });
+                btns.addView(toggleBtn,new LinearLayout.LayoutParams(0,-2,1));
+            }
+            TextView editBtn=ui.action(L10n.tr("编辑"),BLUE,()->{
+                EditText input=field(L10n.tr("访问密码"),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+                input.setText(savedPw);input.setTextSize(18);
+                LinearLayout box=column();box.setPadding(dp(20),dp(12),dp(20),dp(4));box.addView(input,ui.size(-1,52));
+                new AlertDialog.Builder(this).setTitle(L10n.tr("编辑密码")+" · "+name)
+                    .setView(box)
+                    .setNegativeButton(L10n.tr("取消"),null)
+                    .setPositiveButton(L10n.tr("保存"),(d,w)->{
+                        if(recents.savePassword(endpoint,id,input.getText().toString())){savedPasswordsPage();}
+                        else{toast(L10n.tr("保存失败，请重试"));}
+                    }).show();
+            });
+            btns.addView(editBtn,new LinearLayout.LayoutParams(0,-2,1));
+            if(hasPw){
+                TextView delBtn=ui.action(L10n.tr("删除"),RED,()->{
+                    recents.removeSavedPassword(endpoint,id);savedPasswordsPage();
+                });
+                btns.addView(delBtn,new LinearLayout.LayoutParams(0,-2,1));
+            }
+            card.addView(btns);list.addView(card);
+        }
+    }
+    private void executeRemotePowerCommand(boolean reboot){
+        if(!ready||session==null)return;
+        final String command;
+        if("linux".equals(hostPlatform)){
+            command=reboot?"systemctl reboot":"systemctl poweroff";
+            session.chord(113,new int[]{18});
+        }else if("macos".equals(hostPlatform)){
+            command=reboot?"osascript -e 'tell app \"System Events\" to restart'":"osascript -e 'tell app \"System Events\" to shut down'";
+            session.chord(32,new int[]{91});
+        }else{
+            command=reboot?"cmd /c shutdown /r /t 0":"cmd /c shutdown /s /t 0";
+            session.chord(82,new int[]{91});
+        }
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+            if(!ready||session==null)return;
+            sendText(command);
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+                if(ready&&session!=null)tapKey(13);
+            },200);
+        },450);
     }
     private void showPairingInfo(){
         NativeSession.pairingInfo(this,localIdentity,info->{

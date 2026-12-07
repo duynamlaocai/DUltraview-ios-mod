@@ -33,11 +33,7 @@ final class AboutPages {
         updateStatus=ui.text("",13,false);updateStatus.setPadding(ui.dp(16),ui.dp(8),ui.dp(16),ui.dp(8));version.addView(updateStatus);
         checkButton=ui.action(L10n.tr("检查更新"),BLUE,activity::checkAppUpdates);version.addView(checkButton);renderUpdates();ui.gap(content,28);
         if(catalog==null){unavailable(content);return;}
-        LinearLayout links=activity.section(content,"");
-        activity.link(links,L10n.tr("软件许可"),"",()->component(catalog.find("crossdesk"),this::show));ui.divider(links);
-        activity.link(links,L10n.tr("开源组件"),"",this::components);ui.divider(links);
-        activity.link(links,L10n.tr("源码与构建说明"),"",this::source);
-        activity.footer(content,L10n.tr("许可与版权声明可离线查阅。"));
+        /* Software License, Open-source Components, and Source & Build Instructions hidden */
     }
     private String applicationVersion(){
         return activity.applicationVersion();
@@ -78,8 +74,7 @@ final class AboutPages {
     private void component(LicenseCatalog.Component item,Runnable back){
         LinearLayout content=activity.formPage("license:"+item.id,item.name,back);LinearLayout info=activity.section(content,"");
         String version=item.id.equals("crossdesk")?applicationVersion():item.version.length()==40?item.version.substring(0,12):item.version;
-        value(info,L10n.tr("版本"),version);ui.divider(info);value(info,L10n.tr("许可"),item.license);ui.divider(info);
-        external(info,L10n.tr("查看源码"),item.sourceURL);
+        value(info,L10n.tr("版本"),version);ui.divider(info);value(info,L10n.tr("许可"),item.license);
         if(!item.buildDocuments.isEmpty()||!item.buildSourceURL.isEmpty()){
             ui.divider(info);
             if(!item.buildDocuments.isEmpty())activity.link(info,L10n.tr("构建配方与项目补丁"),"",()->buildSources(item,back));

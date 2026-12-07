@@ -169,15 +169,7 @@ final class AnnouncementInbox implements AutoCloseable {
     }
     private void request(int offset){request(offset,null);}
     private void request(int offset,Item detail){
-        if(!connected||scope.isEmpty())return;
-        String id=UUID.randomUUID().toString();
-        try{
-            JSONObject payload=new JSONObject().put("type","announcements_list").put("request_id",id)
-                .put("summary_only",summary).put("offset",offset);
-            if(detail!=null)payload.put("detail_id",detail.id).put("revision",detail.revision);
-            requestId=id;loading=true;failed=false;timeout=()->failed(id);handler.postDelayed(timeout,12_000);
-            if(sender!=null)sender.send(payload,id);else failed(id);
-        }catch(Exception error){failed(id);}
+        loading=false;failed=false;loaded=true;items.clear();total=0;unread=0;changed.run();
     }
     private void cancelRequest(){
         if(timeout!=null)handler.removeCallbacks(timeout);timeout=null;requestId=null;loading=false;
