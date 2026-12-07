@@ -659,8 +659,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void savedPasswordsPage(){
         LinearLayout content=formPage("saved-passwords",L10n.tr("已保存密码管理"),this::settings);
-        String endpoint=currentHistoryEndpoint();
-        JSONArray records=recents.list(endpoint);
+        String endpoint=serverKey();
+        JSONArray records=history.list(endpoint);
         if(records.length()==0){
             LinearLayout empty=section(content,"",MobileUi.SETTINGS_CARD_RADIUS);
             TextView msg=text(L10n.tr("还没有已保存的 ID 密码"),18,false);msg.setTextColor(SECONDARY);msg.setPadding(dp(16),dp(16),dp(16),dp(16));
@@ -673,7 +673,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             String id=item.optString("id");
             String name=RecentConnections.displayName(item);
             String pw="";
-            try{if(item.optBoolean("remember"))pw=recents.password(endpoint,id);}catch(Exception ignored){}
+            try{if(item.optBoolean("remember"))pw=history.password(endpoint,id);}catch(Exception ignored){}
             final String savedPw=pw;
             final boolean hasPw=!savedPw.isEmpty();
             LinearLayout card=column();card.setPadding(dp(16),dp(14),dp(16),dp(14));
@@ -704,14 +704,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                     .setView(box)
                     .setNegativeButton(L10n.tr("取消"),null)
                     .setPositiveButton(L10n.tr("保存"),(d,w)->{
-                        if(recents.savePassword(endpoint,id,input.getText().toString())){savedPasswordsPage();}
+                        if(history.savePassword(endpoint,id,input.getText().toString())){savedPasswordsPage();}
                         else{toast(L10n.tr("保存失败，请重试"));}
                     }).show();
             });
             btns.addView(editBtn,new LinearLayout.LayoutParams(0,-2,1));
             if(hasPw){
                 TextView delBtn=ui.action(L10n.tr("删除"),RED,()->{
-                    recents.removeSavedPassword(endpoint,id);savedPasswordsPage();
+                    history.removeSavedPassword(endpoint,id);savedPasswordsPage();
                 });
                 btns.addView(delBtn,new LinearLayout.LayoutParams(0,-2,1));
             }
