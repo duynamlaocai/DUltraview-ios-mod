@@ -1494,15 +1494,17 @@ private enum WakeOnLanSender {
         while let ifa = cursor {
             let flags = Int32(ifa.pointee.ifa_flags)
             if (flags & IFF_UP) != 0 && (flags & IFF_BROADCAST) != 0,
-               let broad = ifa.pointee.ifa_broadaddr,
-               broad.pointee.sa_family == sa_family_t(AF_INET) {
-                var hostBuffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                if getnameinfo(broad, socklen_t(broad.pointee.sa_len),
-                               &hostBuffer, socklen_t(hostBuffer.count),
-                               nil, 0, NI_NUMERICHOST) == 0 {
-                    let ip = String(cString: hostBuffer)
-                    if !ip.isEmpty && !result.contains(ip) {
-                        result.append(ip)
+               let addrPtr = ifa.pointee.ifa_addr,
+               let maskPtr = ifa.pointee.ifa_netmask,
+               addrPtr.pointee.sa_family == sa_family_t(AF_INET) {
+                let ip = addrPtr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
+                let mask = maskPtr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
+                var broadcastInAddr = in_addr(s_addr: ip | ~mask)
+                var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                if inet_ntop(AF_INET, &broadcastInAddr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
+                    let ipStr = String(cString: buf)
+                    if !ipStr.isEmpty && !result.contains(ipStr) {
+                        result.append(ipStr)
                     }
                 }
             }
