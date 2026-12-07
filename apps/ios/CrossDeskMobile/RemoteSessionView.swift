@@ -1474,46 +1474,7 @@ private struct FloatingSessionMenu: View {
                                       endpointsExpanded: $endpointsExpanded)
         } else {
             VStack(spacing: 9) {
-                let visibleIDs = visibleControlIDs()
-                LazyVGrid(columns: columns, spacing: 7) {
-                    ForEach(Array(visibleIDs.enumerated()), id: \.element) { index, id in
-                        if isEditingOrder {
-                            VStack(spacing: 4) {
-                                controlTile(for: id)
-                                    .allowsHitTesting(false)
-                                HStack(spacing: 6) {
-                                    Button {
-                                        moveControl(id, direction: -1, within: visibleIDs)
-                                    } label: {
-                                        Image(systemName: "chevron.left")
-                                            .font(.caption.weight(.bold))
-                                            .frame(maxWidth: .infinity, minHeight: 24)
-                                            .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 6))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(index == 0)
-                                    .opacity(index == 0 ? 0.35 : 1)
-
-                                    Button {
-                                        moveControl(id, direction: 1, within: visibleIDs)
-                                    } label: {
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.bold))
-                                            .frame(maxWidth: .infinity, minHeight: 24)
-                                            .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 6))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(index == visibleIDs.count - 1)
-                                    .opacity(index == visibleIDs.count - 1 ? 0.35 : 1)
-                                }
-                            }
-                            .padding(4)
-                            .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                        } else {
-                            controlTile(for: id)
-                        }
-                    }
-                }
+                controlsGrid
                 if isEditingOrder {
                     Button(NSLocalizedString("恢复默认排序", comment: "")) {
                         withAnimation(.easeInOut(duration: 0.16)) {
@@ -1525,24 +1486,77 @@ private struct FloatingSessionMenu: View {
                     .foregroundStyle(.blue)
                     .buttonStyle(.plain)
                 }
-                .alert(item: $pendingPowerAction) { action in
-                    Alert(
-                        title: Text(action == .shutdown
-                            ? NSLocalizedString("确认关闭远程电脑？", comment: "")
-                            : NSLocalizedString("确认重启远程电脑？", comment: "")),
-                        primaryButton: .destructive(Text(action == .shutdown
-                            ? NSLocalizedString("远程关机", comment: "")
-                            : NSLocalizedString("远程重启", comment: ""))) {
-                            if action == .shutdown {
-                                session.shutdownRemotePC()
-                            } else {
-                                session.rebootRemotePC()
-                            }
-                            close()
-                        },
-                        secondaryButton: .cancel(Text(NSLocalizedString("取消", comment: "")))
-                    )
+                menuStatusAndTransfer
+            }
+        }
+    }
+
+    @ViewBuilder private var controlsGrid: some View {
+        let visibleIDs = visibleControlIDs()
+        LazyVGrid(columns: columns, spacing: 7) {
+            ForEach(Array(visibleIDs.enumerated()), id: \.element) { index, id in
+                if isEditingOrder {
+                    reorderTile(id: id, index: index, visibleIDs: visibleIDs)
+                } else {
+                    controlTile(for: id)
                 }
+            }
+        }
+        .alert(item: $pendingPowerAction) { action in
+            Alert(
+                title: Text(action == .shutdown
+                    ? NSLocalizedString("确认关闭远程电脑？", comment: "")
+                    : NSLocalizedString("确认重启远程电脑？", comment: "")),
+                primaryButton: .destructive(Text(action == .shutdown
+                    ? NSLocalizedString("远程关机", comment: "")
+                    : NSLocalizedString("远程重启", comment: ""))) {
+                    if action == .shutdown {
+                        session.shutdownRemotePC()
+                    } else {
+                        session.rebootRemotePC()
+                    }
+                    close()
+                },
+                secondaryButton: .cancel(Text(NSLocalizedString("取消", comment: "")))
+            )
+        }
+    }
+
+    private func reorderTile(id: String, index: Int, visibleIDs: [String]) -> some View {
+        VStack(spacing: 4) {
+            controlTile(for: id)
+                .allowsHitTesting(false)
+            HStack(spacing: 6) {
+                Button {
+                    moveControl(id, direction: -1, within: visibleIDs)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.caption.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .disabled(index == 0)
+                .opacity(index == 0 ? 0.35 : 1)
+
+                Button {
+                    moveControl(id, direction: 1, within: visibleIDs)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .background(Color(.systemGray5), in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .disabled(index == visibleIDs.count - 1)
+                .opacity(index == visibleIDs.count - 1 ? 0.35 : 1)
+            }
+        }
+        .padding(4)
+        .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private var menuStatusAndTransfer: some View {
 
                 let privacyFeedback = session.privacyScreen.feedback(at: session.privacyClock)
                 if !privacyFeedback.isEmpty {
@@ -1574,8 +1588,6 @@ private struct FloatingSessionMenu: View {
                         }
                     }
                 }
-            }
-        }
     }
 
     private var disconnectButton: some View {
